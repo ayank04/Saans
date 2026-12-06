@@ -7,8 +7,7 @@ import type {
   EnvironmentalIndicator,
   WardData,
   HealthGuidance,
-  CleanRouteOption,
-  CitizenReport
+  CleanRouteOption
 } from '../types/dashboard';
 
 export const DEMO_METADATA = {
@@ -700,49 +699,6 @@ export const DEMO_CLEAN_ROUTES: CleanRouteOption[] = [
     averageAqi: 174,
     exposureScore: 68,
     description: 'High-exposure commute trapped in heavy idling traffic at Central Silk Board with elevated NO2 and tire-wear particulates.'
-  }
-];
-
-export const DEMO_CITIZEN_REPORTS: CitizenReport[] = [
-  {
-    id: 'rep-101',
-    timestamp: '12 Oct 2026, 17:45 IST',
-    ward: 'Peenya Industrial Area',
-    category: 'Heavy Vehicle Smoke',
-    description: 'Continuous black diesel plume from 3 stationary freight trucks idling inside transit yard.',
-    status: 'Verified',
-    coordinates: [13.0310, 77.5210],
-    isSimulated: true
-  },
-  {
-    id: 'rep-102',
-    timestamp: '12 Oct 2026, 16:20 IST',
-    ward: 'Whitefield',
-    category: 'Construction Dust',
-    description: 'Uncovered dry cement and sand dumping on Hope Farm Road without water sprinkling curtains.',
-    status: 'Forwarded to BBMP',
-    coordinates: [12.9840, 77.7390],
-    isSimulated: true
-  },
-  {
-    id: 'rep-103',
-    timestamp: '12 Oct 2026, 15:10 IST',
-    ward: 'BTM Layout',
-    category: 'Garbage Burning',
-    description: 'Open leaf and plastic waste burning along storm-water drain embankment, strong acrid smell.',
-    status: 'Investigating',
-    coordinates: [12.9150, 77.6120],
-    isSimulated: true
-  },
-  {
-    id: 'rep-104',
-    timestamp: '12 Oct 2026, 11:30 IST',
-    ward: 'HSR Layout',
-    category: 'Construction Dust',
-    description: 'Demolition work near Sector 3 without perimeter geotextile mesh or dust suppression cannons.',
-    status: 'Resolved',
-    coordinates: [12.9100, 77.6350],
-    isSimulated: true
   }
 ];
 

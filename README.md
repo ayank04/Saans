@@ -1,7 +1,7 @@
 # SAANS — Hyperlocal Air Intelligence for Bengaluru
 
 ## 1. Project Overview
-SAANS is a web platform that combines air-quality observations, forecasts, weather, satellite observations, fire hotspots, and citizen reports to provide hyperlocal air-quality intelligence for Bengaluru.
+SAANS is a web platform that combines ground air-quality observations, forecasts, and meteorological analysis to provide hyperlocal air-quality intelligence for Bengaluru.
 
 ## 2. Repository Structure
 ```

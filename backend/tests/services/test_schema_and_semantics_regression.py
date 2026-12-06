@@ -1,7 +1,6 @@
 from sqlalchemy import inspect
 from app.models.schema import (
     CAMSForecastData,
-    PollutionReport,
     StationMeasurement,
     WeatherObservation,
 )
@@ -18,9 +17,6 @@ def test_schema_includes_measurement_semantics_and_provenance_columns():
 
     weather_cols = {c.name for c in inspect(WeatherObservation).columns}
     assert "measurement_semantics" in weather_cols
-
-    report_cols = {c.name for c in inspect(PollutionReport).columns}
-    assert "measurement_semantics" in report_cols
 
 
 def test_cpcb_ingestion_roundtrip_all_seven_pollutants_subindex_units():

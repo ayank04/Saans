@@ -8,11 +8,9 @@ import { ForecastsPage } from './pages/ForecastsPage';
 import { WhyIsTheAirBadPage } from './pages/WhyIsTheAirBadPage';
 import { HealthAlertsPage } from './pages/HealthAlertsPage';
 import { CleanRoutesPage } from './pages/CleanRoutesPage';
-import { CitizenReportsPage } from './pages/CitizenReportsPage';
 import {
   fetchAqiSummary,
   fetchLiveStations,
-  fetchCitizenReports,
   type OverviewSummaryData,
 } from './services/api';
 import type { MonitoringStation } from './types/dashboard';
@@ -23,15 +21,13 @@ export function App() {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
   const [stations, setStations] = useState<MonitoringStation[]>([]);
   const [summary, setSummary] = useState<OverviewSummaryData | null>(null);
-  const [reportsCount, setReportsCount] = useState<number | null>(null);
   const [isBackendReachable, setIsBackendReachable] = useState<boolean>(true);
   const [selectedMapStationId, setSelectedMapStationId] = useState<string | undefined>(undefined);
 
   const loadGlobalContext = useCallback(async () => {
-    const [sumRes, stRes, repRes] = await Promise.all([
+    const [sumRes, stRes] = await Promise.all([
       fetchAqiSummary(),
       fetchLiveStations(),
-      fetchCitizenReports(),
     ]);
 
     if (sumRes) {
@@ -44,10 +40,6 @@ export function App() {
     if (stRes.isLive) {
       setStations(stRes.stations);
       setIsBackendReachable(true);
-    }
-
-    if (repRes) {
-      setReportsCount(repRes.total);
     }
   }, []);
 
@@ -76,8 +68,6 @@ export function App() {
         return <HealthAlertsPage />;
       case 'routes':
         return <CleanRoutesPage />;
-      case 'reports':
-        return <CitizenReportsPage onReportsUpdated={loadGlobalContext} />;
       default:
         return <OverviewPage onDataRefreshed={loadGlobalContext} />;
     }
@@ -93,7 +83,6 @@ export function App() {
         isCollapsed={isSidebarCollapsed}
         onToggleCollapse={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
         aqiCategory={summary?.aqi_category}
-        reportsCount={reportsCount}
       />
 
       <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>

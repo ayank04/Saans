@@ -50,10 +50,6 @@ const PAGE_TITLES: Record<NavItemKey, { title: string; subtitle: string }> = {
   routes: {
     title: 'Clean Commute Corridor Comparison',
     subtitle: 'Comparing Bengaluru transit corridors using nearby active CPCB monitoring stations'
-  },
-  reports: {
-    title: 'Citizen Pollution Incident Reports',
-    subtitle: 'Community-submitted incident reports persisted in PostgreSQL/PostGIS'
   }
 };
 
@@ -450,7 +446,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
               SAANS Live Data Sources & Classification
             </h3>
             <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginBottom: '1rem', lineHeight: 1.5 }}>
-              SAANS strictly separates ground sensor telemetry, atmospheric model forecasts, derived calculations, and citizen submissions.
+              SAANS strictly separates ground sensor telemetry, atmospheric model forecasts, and derived calculations.
             </p>
 
             <div
@@ -484,9 +480,6 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
               </div>
               <div>
                 <strong style={{ color: 'var(--text-primary)' }}>Freshness Thresholds (SAANS display thresholds):</strong> Fresh (0–3h), Delayed (&gt;3–24h), Stale (&gt;24–72h), Outdated (&gt;72h). Outdated (&gt;72h), unknown-unit, and flagged CO anomalies are hidden from current numeric summaries.
-              </div>
-              <div>
-                <strong style={{ color: 'var(--text-primary)' }}>User-Submitted:</strong> Citizen pollution reports persisted in PostGIS (unverified until reviewed).
               </div>
             </div>
 

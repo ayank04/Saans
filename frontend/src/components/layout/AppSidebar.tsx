@@ -7,7 +7,6 @@ import {
   HelpCircle,
   HeartPulse,
   Navigation,
-  AlertTriangle,
   Wind,
   X,
   ChevronLeft,
@@ -21,8 +20,7 @@ export type NavItemKey =
   | 'forecasts'
   | 'why'
   | 'health'
-  | 'routes'
-  | 'reports';
+  | 'routes';
 
 interface AppSidebarProps {
   activeNav: NavItemKey;
@@ -32,7 +30,6 @@ interface AppSidebarProps {
   isCollapsed: boolean;
   onToggleCollapse: () => void;
   aqiCategory?: string | null;
-  reportsCount?: number | null;
 }
 
 interface NavItemConfig {
@@ -48,8 +45,7 @@ const NAV_ITEMS: NavItemConfig[] = [
   { key: 'forecasts', label: 'Forecasts', icon: TrendingUp },
   { key: 'why', label: 'Why Is the Air Bad?', icon: HelpCircle },
   { key: 'health', label: 'Health Alerts', icon: HeartPulse },
-  { key: 'routes', label: 'Clean Routes', icon: Navigation },
-  { key: 'reports', label: 'Citizen Reports', icon: AlertTriangle }
+  { key: 'routes', label: 'Clean Routes', icon: Navigation }
 ];
 
 export const AppSidebar: React.FC<AppSidebarProps> = ({
@@ -59,8 +55,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
   onCloseMobile,
   isCollapsed,
   onToggleCollapse,
-  aqiCategory,
-  reportsCount
+  aqiCategory
 }) => {
   return (
     <>
@@ -188,8 +183,6 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
               let dynamicBadge: string | null = null;
               if (item.key === 'health' && aqiCategory && aqiCategory !== 'Unavailable') {
                 dynamicBadge = aqiCategory;
-              } else if (item.key === 'reports' && typeof reportsCount === 'number' && reportsCount > 0) {
-                dynamicBadge = `${reportsCount}`;
               }
 
               return (

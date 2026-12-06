@@ -494,7 +494,7 @@ async def get_health_advisories(db: Session = Depends(get_db)):
                 summary=general_adv,
                 actions=[
                     "Check station-level telemetry near your neighborhood before prolonged outdoor exertion.",
-                    "Report visible open waste burning via the Citizen Reports portal to aid local awareness.",
+                    "Avoid prolonged outdoor exertion near heavy traffic corridors or visible smoke plumes.",
                 ],
             ),
         ]

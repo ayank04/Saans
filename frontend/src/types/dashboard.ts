@@ -146,14 +146,3 @@ export interface CleanRouteOption {
   exposureSavingsPct?: number;
   description: string;
 }
-
-export interface CitizenReport {
-  id: string;
-  timestamp: string;
-  ward: string;
-  category: 'Garbage Burning' | 'Construction Dust' | 'Heavy Vehicle Smoke' | 'Industrial Fugitive';
-  description: string;
-  status: 'Investigating' | 'Verified' | 'Forwarded to BBMP' | 'Resolved';
-  coordinates: [number, number];
-  isSimulated: true;
-}

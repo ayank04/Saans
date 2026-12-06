@@ -83,4 +83,4 @@ Invoke-RestMethod "<BACKEND_URL>/api/v1/overview/summary"
 Invoke-RestMethod -Method Post "<BACKEND_URL>/api/v1/ingestion/trigger"
 ```
 
-Open `<FRONTEND_URL>` in a browser, confirm zero console/network errors across all 8 views (`Overview`, `Air Quality Map`, `Monitoring Coverage`, `Forecasts`, `Why Is the Air Bad?`, `Health Alerts`, `Clean Routes`, `Citizen Reports`), and verify the header pill shows current IST timestamps and a valid freshness tier (`FRESH (0–3H)` when within 3 hours).
+Open `<FRONTEND_URL>` in a browser, confirm zero console/network errors across all 7 views (`Overview`, `Air Quality Map`, `Monitoring Coverage`, `Forecasts`, `Why Is the Air Bad?`, `Health Alerts`, `Clean Routes`), and verify the header pill shows current IST timestamps and a valid freshness tier (`FRESH (0–3H)` when within 3 hours).

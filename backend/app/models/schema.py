@@ -165,21 +165,6 @@ class FireHotspot(Base):
     source = Column(String, nullable=False)
     ingestion_timestamp = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
-class PollutionReport(Base):
-    __tablename__ = "pollution_reports"
-    id = Column(Integer, primary_key=True, index=True)
-    report_timestamp = Column(DateTime(timezone=True), index=True, nullable=False)
-    location = Column(Geometry('POINT', srid=4326, spatial_index=True), nullable=False)
-    category = Column(String, nullable=False)
-    description = Column(Text)
-    image_path = Column(String)
-    predicted_class = Column(String)
-    confidence = Column(Float)
-    status = Column(String, server_default='pending', nullable=False)
-    measurement_semantics = Column(String, nullable=False, server_default="user_submitted")
-    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
-    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
-
 class IngestionRun(Base):
     __tablename__ = "ingestion_runs"
     id = Column(Integer, primary_key=True, index=True)

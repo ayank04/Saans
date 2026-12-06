@@ -633,30 +633,6 @@ export interface RouteComparisonData {
   data_classification: string;
 }
 
-export interface ApiCitizenReport {
-  id: number;
-  report_timestamp: string;
-  latitude: number | null;
-  longitude: number | null;
-  category: string;
-  description: string;
-  status: string;
-  image_path: string | null;
-  predicted_class: string | null;
-  confidence: number | null;
-  data_classification: string;
-  is_verified: boolean;
-  created_at: string;
-}
-
-export interface CitizenReportListData {
-  total: number;
-  reports: ApiCitizenReport[];
-  data_classification: string;
-  photo_upload_supported: boolean;
-  verification_note: string;
-}
-
 export async function fetchHourlyForecasts(
   hours = 72,
   refresh = false
@@ -734,46 +710,5 @@ export async function compareRoutes(
     return await response.json();
   } catch {
     return null;
-  }
-}
-
-export async function fetchCitizenReports(category?: string): Promise<CitizenReportListData | null> {
-  try {
-    const params = new URLSearchParams();
-    if (category && category !== 'all') params.append('category', category);
-    const qs = params.toString();
-    const response = await fetch(`${API_BASE_URL}/reports${qs ? `?${qs}` : ''}`, {
-      headers: { Accept: 'application/json' },
-    });
-    if (!response.ok) return null;
-    return await response.json();
-  } catch {
-    return null;
-  }
-}
-
-export async function submitCitizenReport(payload: {
-  category: string;
-  description: string;
-  latitude: number;
-  longitude: number;
-  location_label?: string;
-}): Promise<{ report?: ApiCitizenReport; error?: string }> {
-  try {
-    const response = await fetch(`${API_BASE_URL}/reports`, {
-      method: 'POST',
-      headers: {
-        Accept: 'application/json',
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(payload),
-    });
-    const data = await response.json();
-    if (!response.ok) {
-      return { error: data?.detail ? String(data.detail) : `Failed (${response.status})` };
-    }
-    return { report: data };
-  } catch (err: unknown) {
-    return { error: err instanceof Error ? err.message : 'Network error submitting report' };
   }
 }

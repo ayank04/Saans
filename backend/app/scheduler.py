@@ -7,7 +7,12 @@ from datetime import datetime, timezone
 
 from app.core.config import settings
 from app.db.database import SessionLocal
-from app.services.ingestion_service import execute_cpcb_ingestion, get_freshness_status
+from app.services.ingestion_service import (
+    execute_cpcb_ingestion,
+    execute_openaq_ingestion,
+    get_freshness_status,
+)
+from app.services.open_meteo_service import get_hourly_forecasts, get_or_refresh_weather
 
 logger = logging.getLogger("saans.scheduler")
 
@@ -35,17 +40,34 @@ class CPCBIngestionScheduler:
             else settings.CPCB_INGESTION_INTERVAL_SECONDS
         )
         self.enabled = (
-            enabled if enabled is not None else settings.CPCB_SCHEDULER_ENABLED
+            enabled
+            if enabled is not None
+            else bool(settings.CPCB_SCHEDULER_ENABLED and settings.ENABLE_EMBEDDED_SCHEDULER)
         )
         self.is_running = False
         self._task: Optional[asyncio.Task] = None
         self._stop_event = asyncio.Event()
 
     async def run_once(self) -> dict:
-        """Execute a single ingestion cycle immediately."""
-        logger.info("Executing on-demand CPCB ingestion cycle...")
+        """Execute a single ingestion cycle immediately (CPCB + Open-Meteo isolated)."""
+        logger.info("Executing on-demand SAANS ingestion cycle...")
         with SessionLocal() as db:
             result = await execute_cpcb_ingestion(db)
+            try:
+                await get_or_refresh_weather(db, force_refresh=True)
+                await get_hourly_forecasts(db, hours=120, force_refresh=True)
+                result["open_meteo_refreshed"] = True
+            except Exception as om_err:
+                logger.warning(f"Open-Meteo refresh failed during cycle: {om_err}")
+                result["open_meteo_refreshed"] = False
+
+            if settings.OPENAQ_ENABLED and settings.OPENAQ_API_KEY:
+                try:
+                    openaq_res = await execute_openaq_ingestion(db)
+                    result["openaq_result"] = openaq_res
+                except Exception as oaq_err:
+                    logger.warning(f"OpenAQ supplementary cycle failed (isolated): {oaq_err}")
+                    result["openaq_result"] = {"status": "failed", "error": str(oaq_err)}
             return result
 
     async def _loop(self):
@@ -61,11 +83,35 @@ class CPCBIngestionScheduler:
                     logger.info("Scheduler cycle starting...")
                     with SessionLocal() as db:
                         result = await execute_cpcb_ingestion(db)
-                        logger.info(f"Scheduler cycle finished: status={result.get('status')}")
+                        logger.info(
+                            "CPCB cycle finished: status=%s fetched=%s inserted=%s skipped=%s",
+                            result.get("status"),
+                            result.get("records_fetched", 0),
+                            result.get("records_inserted", 0),
+                            result.get("records_skipped_as_duplicates", 0),
+                        )
+                        try:
+                            await get_or_refresh_weather(db, force_refresh=True)
+                            await get_hourly_forecasts(db, hours=120, force_refresh=True)
+                            logger.info("Open-Meteo weather & forecast refresh completed.")
+                        except Exception as om_err:
+                            logger.warning(f"Open-Meteo refresh failed: {om_err}")
+
+                        if settings.OPENAQ_ENABLED and settings.OPENAQ_API_KEY:
+                            try:
+                                openaq_res = await execute_openaq_ingestion(db)
+                                logger.info(
+                                    "OpenAQ supplementary cycle finished: status=%s inserted=%s skipped=%s",
+                                    openaq_res.get("status"),
+                                    openaq_res.get("records_inserted", 0),
+                                    openaq_res.get("records_skipped_as_duplicates", 0),
+                                )
+                            except Exception as oaq_err:
+                                logger.warning(f"OpenAQ supplementary cycle failed (CPCB unaffected): {oaq_err}")
                 except Exception as e:
                     logger.error(f"Scheduler encountered an unexpected error: {type(e).__name__} - {e}")
             else:
-                logger.info("Scheduler is disabled by configuration (CPCB_SCHEDULER_ENABLED=False). Skipping cycle.")
+                logger.info("Scheduler is disabled by configuration (CPCB_SCHEDULER_ENABLED / ENABLE_EMBEDDED_SCHEDULER). Skipping cycle.")
 
             # Interruptible sleep: wait for interval or until stop_event is signaled
             try:

@@ -1,25 +1,125 @@
-import React, { useState } from 'react';
-import { DEMO_WARDS, getAqiCategoryColor, getAqiCategoryBg } from '../data/demoData';
-import { Search, ArrowUpDown, Users, Radio } from 'lucide-react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import L from 'leaflet';
+import {
+  fetchWardCoverage,
+  formatTimestamp,
+  type WardCoverageData,
+} from '../services/api';
+import { getAqiCategoryColor, getAqiCategoryBg } from '../data/demoData';
+import { FreshnessBadge } from '../components/common/FreshnessBadge';
+import { Search, Radio, MapPin, AlertCircle, RefreshCw } from 'lucide-react';
 
 export const WardIntelligencePage: React.FC = () => {
+  const [coverage, setCoverage] = useState<WardCoverageData | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
-  const [selectedZone, setSelectedZone] = useState('all');
-  const [sortBy, setSortBy] = useState<'aqi' | 'vulnerability' | 'peak'>('vulnerability');
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const zones = Array.from(new Set(DEMO_WARDS.map(w => w.bbmpZone)));
+  const mapRef = useRef<HTMLDivElement>(null);
+  const leafletRef = useRef<L.Map | null>(null);
 
-  const filteredWards = DEMO_WARDS.filter(w => {
-    const matchSearch = w.wardName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                        w.wardNumber.toString().includes(searchTerm) ||
-                        w.dominantSource.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchZone = selectedZone === 'all' || w.bbmpZone === selectedZone;
-    return matchSearch && matchZone;
-  }).sort((a, b) => {
-    if (sortBy === 'aqi') return b.averageAqi - a.averageAqi;
-    if (sortBy === 'vulnerability') return b.vulnerabilityScore - a.vulnerabilityScore;
-    if (sortBy === 'peak') return b.peakHourAqi - a.peakHourAqi;
-    return 0;
+  const loadCoverage = useCallback(async () => {
+    setIsLoading(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetchWardCoverage();
+      if (!res) {
+        setErrorMsg('Unable to load spatial coverage data from backend.');
+      }
+      setCoverage(res);
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to load coverage.');
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadCoverage();
+  }, [loadCoverage]);
+
+  useEffect(() => {
+    const container = mapRef.current;
+    if (!container || !coverage) return;
+
+    if (leafletRef.current) {
+      leafletRef.current.remove();
+      leafletRef.current = null;
+    }
+
+    const map = L.map(container, {
+      center: [12.9716, 77.5946],
+      zoom: 11,
+      zoomControl: true,
+    });
+    leafletRef.current = map;
+
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; OpenStreetMap contributors',
+      maxZoom: 18,
+    }).addTo(map);
+
+    // Draw 3km nominal station coverage rings around measured stations
+    coverage.station_coverage.forEach((st) => {
+      const color = getAqiCategoryColor(st.aqi_category || 'Unavailable');
+      L.circle([st.latitude, st.longitude], {
+        radius: 3000,
+        color,
+        fillColor: color,
+        fillOpacity: 0.14,
+        weight: 1.5,
+      })
+        .bindPopup(
+          `<div style="padding:8px;font-family:Inter,sans-serif;">
+            <strong>${st.station_name}</strong><br/>
+            <span style="font-size:11px;color:#555;">${st.zone_label}</span><br/>
+            <span style="font-size:12px;font-weight:700;color:${color};">AQI: ${st.aqi ?? 'N/A'} (${st.aqi_category || 'Unavailable'})</span><br/>
+            <span style="font-size:11px;">PM2.5 Sub-Index: ${st.pm25 ?? '--'} • Nearest peer: ${st.nearest_neighbor_km ?? '--'} km</span>
+          </div>`
+        )
+        .addTo(map);
+
+      L.circleMarker([st.latitude, st.longitude], {
+        radius: 6,
+        color: '#FFFFFF',
+        fillColor: color,
+        fillOpacity: 1,
+        weight: 2,
+      }).addTo(map);
+    });
+
+    // Draw dashed indicators for identified underserved coverage gaps
+    coverage.coverage_gaps.forEach((gap) => {
+      L.circle([gap.center_lat, gap.center_lon], {
+        radius: 3500,
+        color: '#d97706',
+        fillColor: '#FEF3C7',
+        fillOpacity: 0.2,
+        dashArray: '6, 6',
+        weight: 1.5,
+      })
+        .bindPopup(
+          `<div style="padding:8px;font-family:Inter,sans-serif;">
+            <strong>Coverage Gap: ${gap.zone_name}</strong><br/>
+            <span style="font-size:11px;color:#92400E;">Nearest station: ${gap.nearest_station_name || 'N/A'} (${gap.nearest_station_km ?? '--'} km away)</span>
+          </div>`
+        )
+        .addTo(map);
+    });
+
+    const t = setTimeout(() => map.invalidateSize(), 150);
+    return () => {
+      clearTimeout(t);
+      if (leafletRef.current) {
+        leafletRef.current.remove();
+        leafletRef.current = null;
+      }
+    };
+  }, [coverage]);
+
+  const filteredStations = (coverage?.station_coverage || []).filter((s) => {
+    const q = searchTerm.toLowerCase();
+    return s.station_name.toLowerCase().includes(q) || s.zone_label.toLowerCase().includes(q);
   });
 
   return (
@@ -28,204 +128,172 @@ export const WardIntelligencePage: React.FC = () => {
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '1rem' }}>
         <div>
           <h2 style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0, color: 'var(--text-primary)' }}>
-            BBMP Ward Air Quality & Vulnerability Index
+            Bengaluru Monitoring Coverage
           </h2>
           <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-            Ward-level spatial aggregation, dominant source footprints, and human exposure vulnerability
+            Ground station spatial coverage (3 km nominal buffers), inter-station spacing, and underserved zones
           </p>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <span className="badge-demo">BBMP AGGREGATION</span>
-          <span className="badge-simulated">Estimated Ward Kriging</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+          <span className="badge-simulated">STATION BUFFER COVERAGE (3 KM)</span>
+          <button onClick={loadCoverage} className="btn-secondary" style={{ fontSize: '0.72rem', padding: '4px 10px' }}>
+            <RefreshCw size={12} className={isLoading ? 'animate-spin' : ''} /> Refresh
+          </button>
         </div>
       </div>
 
-      {/* Filter and Controls Toolbar (Light theme) */}
-      <div className="card-base" style={{ padding: '0.85rem 1.25rem' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '1rem' }}>
-          {/* Search */}
-          <div style={{
-            display: 'flex',
-            alignItems: 'center',
-            background: '#FFFFFF',
-            border: '1px solid var(--border-color)',
+      {/* Station Coverage Summary Note */}
+      {coverage && (
+        <div
+          style={{
+            background: '#F0F9FF',
+            border: '1px solid #BAE6FD',
             borderRadius: 'var(--radius-md)',
-            padding: '0.4rem 0.75rem',
-            gap: '0.5rem',
-            width: '260px',
-            boxShadow: 'var(--shadow-sm)'
-          }}>
-            <Search size={14} style={{ color: 'var(--text-muted)' }} />
-            <input
-              type="text"
-              placeholder="Search ward name, source..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              style={{
-                background: 'transparent',
-                border: 'none',
-                outline: 'none',
-                color: 'var(--text-primary)',
-                fontSize: '0.8rem',
-                width: '100%',
-                fontFamily: 'var(--font-sans)'
-              }}
-            />
-          </div>
-
-          {/* Zone filter & Sort controls */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-              <span>Zone:</span>
-              <select
-                value={selectedZone}
-                onChange={(e) => setSelectedZone(e.target.value)}
-                style={{
-                  background: '#FFFFFF',
-                  color: 'var(--text-primary)',
-                  border: '1px solid var(--border-color)',
-                  borderRadius: 'var(--radius-sm)',
-                  padding: '4px 8px',
-                  fontSize: '0.78rem',
-                  outline: 'none'
-                }}
-              >
-                <option value="all">All BBMP Zones</option>
-                {zones.map(z => (
-                  <option key={z} value={z}>{z}</option>
-                ))}
-              </select>
-            </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-              <ArrowUpDown size={14} />
-              <span>Sort by:</span>
-              <select
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as 'aqi' | 'vulnerability' | 'peak')}
-                style={{
-                  background: '#FFFFFF',
-                  color: 'var(--text-primary)',
-                  border: '1px solid var(--border-color)',
-                  borderRadius: 'var(--radius-sm)',
-                  padding: '4px 8px',
-                  fontSize: '0.78rem',
-                  outline: 'none'
-                }}
-              >
-                <option value="vulnerability">Vulnerability Score (High to Low)</option>
-                <option value="aqi">Average AQI (High to Low)</option>
-                <option value="peak">Peak Hour AQI (High to Low)</option>
-              </select>
-            </div>
+            padding: '0.85rem 1.1rem',
+            display: 'flex',
+            alignItems: 'flex-start',
+            gap: '0.65rem',
+            color: '#075985',
+            fontSize: '0.79rem',
+            lineHeight: 1.45,
+          }}
+        >
+          <AlertCircle size={17} style={{ flexShrink: 0, marginTop: '2px' }} />
+          <div>
+            <strong>Coverage Scope:</strong> Displays geodesic 3 km monitoring station coverage buffers and gap distances across Bengaluru&apos;s active CPCB ground network. Ward-level boundary aggregation is omitted where official ward polygons are unavailable.
           </div>
         </div>
-      </div>
+      )}
 
-      {/* Ward Cards Grid */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
-        gap: '1.25rem'
-      }}>
-        {filteredWards.map((ward) => {
-          const color = getAqiCategoryColor(ward.category);
-          const bg = getAqiCategoryBg(ward.category);
+      {errorMsg && (
+        <div style={{ background: '#FEF2F2', border: '1px solid #FECACA', borderRadius: 'var(--radius-md)', padding: '0.9rem 1rem', color: '#991B1B', fontSize: '0.82rem' }}>
+          {errorMsg}
+        </div>
+      )}
 
-          return (
-            <div
-              key={ward.wardNumber}
-              className="card-base card-interactive"
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'space-between',
-                padding: '1.25rem'
-              }}
-            >
-              <div>
-                <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
-                  <div>
-                    <span className="tabular-nums" style={{ fontSize: '0.7rem', color: 'var(--primary-green)', fontFamily: 'var(--font-mono)', fontWeight: 700 }}>
-                      WARD #{ward.wardNumber} • {ward.bbmpZone.toUpperCase()} ZONE
-                    </span>
-                    <h3 style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--text-primary)', marginTop: '0.1rem' }}>
-                      {ward.wardName}
-                    </h3>
-                  </div>
+      {/* Coverage Map + Gaps */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '1.25rem' }}>
+        <div className="card-base" style={{ padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <h3 style={{ fontSize: '0.95rem', fontWeight: 700, margin: 0 }}>Station 3 km Buffer & Gap Map</h3>
+            <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>
+              Solid = 3km station buffer • Dashed = Gap
+            </span>
+          </div>
+          <div ref={mapRef} style={{ height: '340px', width: '100%', borderRadius: 'var(--radius-md)', overflow: 'hidden', border: '1px solid var(--border-color)' }} />
+        </div>
 
-                  <span style={{
-                    fontSize: '0.72rem',
-                    fontWeight: 700,
-                    padding: '0.2rem 0.6rem',
-                    borderRadius: 'var(--radius-full)',
-                    background: bg,
-                    color
-                  }}>
-                    {ward.category}
-                  </span>
-                </div>
-
-                {/* Metrics Row */}
-                <div style={{
-                  display: 'grid',
-                  gridTemplateColumns: '1fr 1fr 1fr',
-                  gap: '0.5rem',
+        <div className="card-base" style={{ padding: '1.15rem', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <h3 style={{ fontSize: '0.95rem', fontWeight: 700, margin: 0 }}>Identified Spatial Coverage Gaps</h3>
+            <span className="badge-simulated">Geodesic Haversine</span>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+            {(coverage?.coverage_gaps || []).map((gap, idx) => (
+              <div
+                key={idx}
+                style={{
                   background: 'var(--bg-card-subtle)',
                   border: '1px solid var(--border-color)',
-                  borderRadius: 'var(--radius-md)',
-                  padding: '0.65rem 0.75rem',
-                  margin: '0.75rem 0'
-                }}>
-                  <div>
-                    <span style={{ fontSize: '0.66rem', color: 'var(--text-secondary)' }}>Avg AQI</span>
-                    <div className="tabular-nums" style={{ fontFamily: 'var(--font-mono)', fontSize: '1.25rem', fontWeight: 800, color }}>
-                      {ward.averageAqi}
-                    </div>
-                  </div>
-
-                  <div>
-                    <span style={{ fontSize: '0.66rem', color: 'var(--text-secondary)' }}>Peak 09:00</span>
-                    <div className="tabular-nums" style={{ fontFamily: 'var(--font-mono)', fontSize: '1.25rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                      {ward.peakHourAqi}
-                    </div>
-                  </div>
-
-                  <div>
-                    <span style={{ fontSize: '0.66rem', color: 'var(--text-secondary)' }}>Vulnerability</span>
-                    <div className="tabular-nums" style={{ fontFamily: 'var(--font-mono)', fontSize: '1.25rem', fontWeight: 700, color: ward.vulnerabilityScore > 70 ? '#ea580c' : 'var(--primary-green)' }}>
-                      {ward.vulnerabilityScore}/100
-                    </div>
-                  </div>
+                  borderRadius: 'var(--radius-sm)',
+                  padding: '0.75rem',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.2rem' }}>
+                  <strong style={{ fontSize: '0.84rem', color: 'var(--text-primary)' }}>{gap.zone_name}</strong>
+                  <span className="tabular-nums" style={{ fontSize: '0.72rem', fontFamily: 'var(--font-mono)', fontWeight: 700, color: '#d97706' }}>
+                    {gap.nearest_station_km !== null ? `${gap.nearest_station_km} km to nearest` : 'N/A'}
+                  </span>
                 </div>
+                <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', lineHeight: 1.4 }}>
+                  {gap.note}
+                  {gap.nearest_station_name && (
+                    <span>
+                      {' '}Nearest monitor: <strong>{gap.nearest_station_name}</strong> (AQI: {gap.nearest_station_aqi ?? 'N/A'}).
+                    </span>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
 
-                {/* Dominant Source attribution */}
-                <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginBottom: '0.75rem' }}>
-                  <span style={{ color: 'var(--text-muted)' }}>Primary Source: </span>
-                  <strong style={{ color: 'var(--text-primary)' }}>{ward.dominantSource}</strong>
+      {/* Station Coverage Search & Grid */}
+      <div className="card-base" style={{ padding: '0.85rem 1.25rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '1rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', background: '#FFFFFF', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)', padding: '0.4rem 0.75rem', gap: '0.5rem', width: '280px' }}>
+          <Search size={14} style={{ color: 'var(--text-muted)' }} />
+          <input
+            type="text"
+            placeholder="Filter station or Bengaluru zone..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            style={{ background: 'transparent', border: 'none', outline: 'none', color: 'var(--text-primary)', fontSize: '0.8rem', width: '100%' }}
+          />
+        </div>
+
+        <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+          Active Stations: <strong>{coverage?.active_stations_count ?? 0}</strong> • Mean Nearest-Neighbor Spacing:{' '}
+          <strong>{coverage?.mean_nearest_neighbor_km ?? '--'} km</strong>
+        </div>
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1rem' }}>
+        {filteredStations.map((st) => {
+          const cat = st.aqi_category || 'Unavailable';
+          const color = getAqiCategoryColor(cat);
+          const bg = getAqiCategoryBg(cat);
+
+          return (
+            <div key={st.station_id} className="card-base" style={{ padding: '1.1rem', display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' }}>
+                <div>
+                  <span style={{ fontSize: '0.68rem', color: 'var(--primary-green)', fontFamily: 'var(--font-mono)', fontWeight: 700 }}>
+                    {st.zone_label.toUpperCase()}
+                  </span>
+                  <h3 style={{ fontSize: '0.96rem', fontWeight: 700, margin: '0.15rem 0 0 0', color: 'var(--text-primary)' }}>
+                    {st.station_name}
+                  </h3>
+                </div>
+                <span style={{ fontSize: '0.7rem', fontWeight: 700, padding: '0.18rem 0.55rem', borderRadius: '9999px', background: bg, color, flexShrink: 0 }}>
+                  {cat}
+                </span>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.5rem', background: 'var(--bg-card-subtle)', padding: '0.6rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)' }}>
+                <div>
+                  <span style={{ fontSize: '0.65rem', color: 'var(--text-secondary)', display: 'block' }}>NAQI</span>
+                  <strong className="tabular-nums" style={{ fontSize: '1.15rem', fontFamily: 'var(--font-mono)', color }}>
+                    {st.aqi ?? 'N/A'}
+                  </strong>
+                </div>
+                <div>
+                  <span style={{ fontSize: '0.65rem', color: 'var(--text-secondary)', display: 'block' }}>PM2.5 Sub-Idx</span>
+                  <strong className="tabular-nums" style={{ fontSize: '1.05rem', fontFamily: 'var(--font-mono)', color: 'var(--text-primary)' }}>
+                    {st.pm25 ?? '--'}
+                  </strong>
+                </div>
+                <div>
+                  <span style={{ fontSize: '0.65rem', color: 'var(--text-secondary)', display: 'block' }}>Nearest Peer</span>
+                  <strong className="tabular-nums" style={{ fontSize: '1.05rem', fontFamily: 'var(--font-mono)', color: 'var(--text-primary)' }}>
+                    {st.nearest_neighbor_km ?? '--'} km
+                  </strong>
                 </div>
               </div>
 
-              {/* Bottom Demographics and Monitoring status */}
-              <div style={{
-                borderTop: '1px solid var(--border-subtle)',
-                paddingTop: '0.65rem',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                fontSize: '0.72rem',
-                color: 'var(--text-secondary)'
-              }}>
-                <span className="tabular-nums" style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                  <Users size={13} /> Pop: {ward.populationEst}
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.7rem', color: 'var(--text-muted)', borderTop: '1px solid var(--border-subtle)', paddingTop: '0.45rem' }}>
+                <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                  <MapPin size={11} /> {st.latitude.toFixed(3)}°, {st.longitude.toFixed(3)}°
                 </span>
-
-                <span style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                  <Radio size={13} style={{ color: 'var(--primary-green)' }} />
-                  Sensor Coverage: <strong style={{ color: 'var(--text-primary)' }}>{ward.monitoringCoverage}</strong>
+                <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                  <Radio size={11} style={{ color: 'var(--primary-green)' }} />
+                  {st.last_updated ? formatTimestamp(st.last_updated) : 'No timestamp'}
                 </span>
               </div>
+              {!st.last_updated && (
+                <FreshnessBadge status="unavailable" compact />
+              )}
             </div>
           );
         })}

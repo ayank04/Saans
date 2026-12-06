@@ -20,10 +20,16 @@ class Settings(BaseSettings):
     # Periodic Ingestion & Freshness Configuration
     CPCB_INGESTION_INTERVAL_SECONDS: int = 900  # Default: 15 minutes (900 seconds)
     CPCB_SCHEDULER_ENABLED: bool = True
-    ENABLE_EMBEDDED_SCHEDULER: bool = False  # Default False so multiple workers don't start duplicate schedulers
+    ENABLE_EMBEDDED_SCHEDULER: bool = True  # Embedded async scheduler guarded by PostgreSQL advisory locks
     CPCB_MAX_RETRIES: int = 3
     CPCB_RETRY_BACKOFF_SECONDS: float = 2.0
-    DATA_STALENESS_HOURS: float = 4.0
+    DATA_STALENESS_HOURS: float = 3.0  # Fresh 0-3h, Delayed >3-24h, Stale >24-72h, Outdated >72h
+
+    # OpenAQ v3 Supplementary Integration
+    OPENAQ_ENABLED: bool = True
+    OPENAQ_BENGALURU_BBOX: str = "77.35,12.75,77.85,13.20"
+    OPENAQ_MAX_LOCATIONS: int = 25
+    OPENAQ_LOCATION_MAX_AGE_DAYS: int = 60
 
     @field_validator("DATABASE_URL")
     @classmethod

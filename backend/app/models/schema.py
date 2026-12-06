@@ -28,7 +28,8 @@ class MonitoringStation(Base):
     id = Column(Integer, primary_key=True, index=True)
     external_id = Column(String, unique=True, index=True, nullable=False)
     name = Column(String, nullable=False)
-    source = Column(String, index=True, nullable=False) # e.g. CPCB, OpenAQ
+    source = Column(String, index=True, nullable=False) # e.g. cpcb_datagov, openaq
+    provider = Column(String, nullable=True) # e.g. CPCB, AirGradient
     location = Column(Geometry('POINT', srid=4326, spatial_index=True), nullable=False)
     is_active = Column(Integer, default=1, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
@@ -57,6 +58,11 @@ class StationMeasurement(Base):
     value = Column(Float, nullable=False)
     unit = Column(String, nullable=False)
     source = Column(String, nullable=False)
+    measurement_semantics = Column(String, nullable=False, server_default="cpcb_subindex")
+    source_resource_id = Column(String, nullable=True)
+    source_location_id = Column(String, nullable=True)
+    source_sensor_id = Column(String, nullable=True)
+    source_provider = Column(String, nullable=True)
     quality_status = Column(String)
     ingestion_timestamp = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
@@ -92,6 +98,7 @@ class WeatherObservation(Base):
     pressure = Column(Float)
     precipitation = Column(Float)
     source = Column(String, nullable=False)
+    measurement_semantics = Column(String, nullable=False, server_default="modelled_meteorology")
     ingestion_timestamp = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 class CAMSForecastData(Base):
@@ -104,6 +111,7 @@ class CAMSForecastData(Base):
     value = Column(Float, nullable=False)
     unit = Column(String, nullable=False)
     source = Column(String, nullable=False)
+    measurement_semantics = Column(String, nullable=False, server_default="modelled_concentration")
     ingestion_timestamp = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     __table_args__ = (
@@ -168,6 +176,7 @@ class PollutionReport(Base):
     predicted_class = Column(String)
     confidence = Column(Float)
     status = Column(String, server_default='pending', nullable=False)
+    measurement_semantics = Column(String, nullable=False, server_default="user_submitted")
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 

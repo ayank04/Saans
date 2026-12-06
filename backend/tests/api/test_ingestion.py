@@ -11,8 +11,8 @@ client = TestClient(app)
 def test_get_ingestion_status_endpoint():
     """Verify GET /api/v1/ingestion/status returns complete freshness and scheduler metadata."""
     mock_db = MagicMock()
-    mock_db.query.return_value.scalar.side_effect = [None, None]
-    mock_db.query.return_value.order_by.return_value.first.return_value = None
+    mock_db.query.return_value.filter.return_value.scalar.side_effect = [None, None, None]
+    mock_db.query.return_value.filter.return_value.order_by.return_value.first.return_value = None
 
     def override_db():
         yield mock_db
@@ -77,5 +77,33 @@ def test_trigger_ingestion_endpoint_skipped_when_locked():
             data = response.json()
             assert data["status"] == "skipped"
             assert "advisory lock held" in data["message"]
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_trigger_openaq_ingestion_endpoint_success():
+    """Verify POST /api/v1/ingestion/openaq/trigger invokes isolated OpenAQ ingestion."""
+    mock_db = MagicMock()
+
+    def override_db():
+        yield mock_db
+
+    app.dependency_overrides[get_db] = override_db
+    try:
+        mock_result = {
+            "status": "completed",
+            "source": "openaq",
+            "records_fetched": 12,
+            "records_accepted": 48,
+            "records_inserted": 40,
+            "records_skipped_as_duplicates": 8,
+        }
+        with patch("app.api.v1.ingestion.execute_openaq_ingestion", return_value=mock_result):
+            response = client.post("/api/v1/ingestion/openaq/trigger")
+            assert response.status_code == 200
+            data = response.json()
+            assert data["status"] == "completed"
+            assert "Successfully ingested OpenAQ data" in data["message"]
+            assert data["details"]["records_inserted"] == 40
     finally:
         app.dependency_overrides.clear()

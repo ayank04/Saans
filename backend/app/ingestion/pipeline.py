@@ -43,6 +43,7 @@ class IngestionPipeline:
                         external_id=stat["external_id"],
                         name=stat["name"],
                         source=stat["source"],
+                        provider=stat.get("provider"),
                         location=WKTElement(loc_wkt, srid=4326),
                         is_active=1
                     ).on_conflict_do_nothing(
@@ -77,7 +78,15 @@ class IngestionPipeline:
                         observation_timestamp=record["observation_timestamp"],
                         value=record["value"],
                         unit=record["unit"],
-                        source=record["source"]
+                        source=record["source"],
+                        measurement_semantics=record.get(
+                            "measurement_semantics",
+                            "cpcb_subindex" if record.get("source") == "cpcb_datagov" else "unverified",
+                        ),
+                        source_resource_id=record.get("source_resource_id"),
+                        source_location_id=record.get("source_location_id"),
+                        source_sensor_id=record.get("source_sensor_id"),
+                        source_provider=record.get("source_provider"),
                     ).on_conflict_do_nothing(
                         index_elements=['station_id', 'pollutant_id', 'observation_timestamp', 'source']
                     ).returning(StationMeasurement.id)

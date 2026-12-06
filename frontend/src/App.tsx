@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { AppSidebar, type NavItemKey } from './components/layout/AppSidebar';
 import { AppHeader } from './components/layout/AppHeader';
 import { OverviewPage } from './pages/OverviewPage';
@@ -9,26 +9,63 @@ import { WhyIsTheAirBadPage } from './pages/WhyIsTheAirBadPage';
 import { HealthAlertsPage } from './pages/HealthAlertsPage';
 import { CleanRoutesPage } from './pages/CleanRoutesPage';
 import { CitizenReportsPage } from './pages/CitizenReportsPage';
+import {
+  fetchAqiSummary,
+  fetchLiveStations,
+  fetchCitizenReports,
+  type OverviewSummaryData,
+} from './services/api';
+import type { MonitoringStation } from './types/dashboard';
 
 export function App() {
   const [activeNav, setActiveNav] = useState<NavItemKey>('overview');
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
+  const [stations, setStations] = useState<MonitoringStation[]>([]);
+  const [summary, setSummary] = useState<OverviewSummaryData | null>(null);
+  const [reportsCount, setReportsCount] = useState<number | null>(null);
+  const [isBackendReachable, setIsBackendReachable] = useState<boolean>(true);
+  const [selectedMapStationId, setSelectedMapStationId] = useState<string | undefined>(undefined);
 
-  const handleSelectStationOrWard = (_id: string, type: 'station' | 'ward') => {
-    if (type === 'station') {
-      setActiveNav('map');
-    } else {
-      setActiveNav('wards');
+  const loadGlobalContext = useCallback(async () => {
+    const [sumRes, stRes, repRes] = await Promise.all([
+      fetchAqiSummary(),
+      fetchLiveStations(),
+      fetchCitizenReports(),
+    ]);
+
+    if (sumRes) {
+      setSummary(sumRes);
+      setIsBackendReachable(true);
+    } else if (!stRes.isLive && stRes.source === 'network_error') {
+      setIsBackendReachable(false);
     }
+
+    if (stRes.isLive) {
+      setStations(stRes.stations);
+      setIsBackendReachable(true);
+    }
+
+    if (repRes) {
+      setReportsCount(repRes.total);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadGlobalContext();
+  }, [loadGlobalContext]);
+
+  const handleSelectStationFromHeader = (stationId: string) => {
+    setSelectedMapStationId(stationId);
+    setActiveNav('map');
   };
 
   const renderActivePage = () => {
     switch (activeNav) {
       case 'overview':
-        return <OverviewPage />;
+        return <OverviewPage onDataRefreshed={loadGlobalContext} />;
       case 'map':
-        return <MapExplorerPage />;
+        return <MapExplorerPage initialSelectedStationId={selectedMapStationId} />;
       case 'wards':
         return <WardIntelligencePage />;
       case 'forecasts':
@@ -40,15 +77,14 @@ export function App() {
       case 'routes':
         return <CleanRoutesPage />;
       case 'reports':
-        return <CitizenReportsPage />;
+        return <CitizenReportsPage onReportsUpdated={loadGlobalContext} />;
       default:
-        return <OverviewPage />;
+        return <OverviewPage onDataRefreshed={loadGlobalContext} />;
     }
   };
 
   return (
     <div style={{ display: 'flex', width: '100%', minHeight: '100vh', background: 'var(--bg-app)' }}>
-      {/* Sidebar */}
       <AppSidebar
         activeNav={activeNav}
         onSelectNav={(key) => setActiveNav(key)}
@@ -56,17 +92,21 @@ export function App() {
         onCloseMobile={() => setIsMobileSidebarOpen(false)}
         isCollapsed={isSidebarCollapsed}
         onToggleCollapse={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
+        aqiCategory={summary?.aqi_category}
+        reportsCount={reportsCount}
       />
 
-      {/* Main Content Area */}
       <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
         <AppHeader
           activeNav={activeNav}
           onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
-          onSelectStationOrWard={handleSelectStationOrWard}
+          onSelectStation={handleSelectStationFromHeader}
+          stations={stations}
+          summary={summary}
+          isBackendReachable={isBackendReachable}
         />
 
-        <main 
+        <main
           id="main-content"
           role="main"
           style={{

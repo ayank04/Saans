@@ -7,63 +7,82 @@ import {
   Info,
   X
 } from 'lucide-react';
-import { DEMO_METADATA, searchLocations, getAqiCategoryColor } from '../../data/demoData';
+import { getAqiCategoryColor } from '../../data/demoData';
+import { formatTimestamp, type OverviewSummaryData } from '../../services/api';
+import { getFreshnessStyle } from '../../utils/freshness';
+import type { MonitoringStation } from '../../types/dashboard';
 import type { NavItemKey } from './AppSidebar';
 
 interface AppHeaderProps {
   activeNav: NavItemKey;
   onOpenMobileSidebar: () => void;
-  onSelectStationOrWard?: (id: string, type: 'station' | 'ward') => void;
+  onSelectStation?: (stationId: string) => void;
+  stations: MonitoringStation[];
+  summary: OverviewSummaryData | null;
+  isBackendReachable: boolean;
 }
 
 const PAGE_TITLES: Record<NavItemKey, { title: string; subtitle: string }> = {
   overview: {
     title: 'Citywide Environmental Overview',
-    subtitle: 'Hyperlocal particulate & gaseous monitoring across Bengaluru BBMP zones'
+    subtitle: 'Live CPCB ground monitoring, derived NAQI summary, and Bengaluru dispersion context'
   },
   map: {
     title: 'Interactive Air Quality Map',
-    subtitle: 'Spatial sensor telemetry, station monitors, and localized pollution hot-spots'
+    subtitle: 'Spatial sensor telemetry, station coordinates, and pollutant-level filtering'
   },
   wards: {
-    title: 'BBMP Ward Intelligence',
-    subtitle: 'Vulnerability ranking, source attributions, and ward-by-ward air profiles'
+    title: 'Bengaluru Monitoring Coverage',
+    subtitle: 'Ground station spatial coverage across Bengaluru zones and monitoring gap assessment'
   },
   forecasts: {
-    title: '48-Hour AI-Corrected Forecasts',
-    subtitle: 'CAMS atmospheric model combined with localized XGBoost bias corrections'
+    title: 'Multi-Day Air Quality Forecasts',
+    subtitle: 'Open-Meteo / CAMS regional modelled projections (up to 5 days) with weather context'
   },
   why: {
     title: 'Why Is the Air Bad?',
-    subtitle: 'Root-cause attribution: vehicular corridors, inversion layers, and dust loading'
+    subtitle: 'Rule-based atmospheric dispersion analysis: ventilation coefficient, PM ratios, and meteorology'
   },
   health: {
     title: 'Public Health Advisories & Guidance',
-    subtitle: 'Precautionary guidance calibrated for asthmatics, children, and elderly citizens'
+    subtitle: 'Dynamic CPCB NAQI health guidance calibrated to observed concentrations and data freshness'
   },
   routes: {
-    title: 'Clean Commute Corridors',
-    subtitle: 'Exposure-minimized routing between Bengaluru hubs versus high-particulate arteries'
+    title: 'Clean Commute Corridor Comparison',
+    subtitle: 'Comparing Bengaluru transit corridors using nearby active CPCB monitoring stations'
   },
   reports: {
     title: 'Citizen Pollution Incident Reports',
-    subtitle: 'Hyperlocal community reports on open burning, construction dust, and smoky vehicles'
+    subtitle: 'Community-submitted incident reports persisted in PostgreSQL/PostGIS'
   }
 };
 
 export const AppHeader: React.FC<AppHeaderProps> = ({
   activeNav,
   onOpenMobileSidebar,
-  onSelectStationOrWard
+  onSelectStation,
+  stations,
+  summary,
+  isBackendReachable
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearchFocused, setIsSearchFocused] = useState(false);
-  const [showDemoInfoModal, setShowDemoInfoModal] = useState(false);
+  const [showProvenanceModal, setShowProvenanceModal] = useState(false);
   const searchContainerRef = useRef<HTMLDivElement>(null);
 
-  const searchResults = searchQuery.trim().length > 0 ? searchLocations(searchQuery) : [];
+  const q = searchQuery.trim().toLowerCase();
+  const searchResults =
+    q.length > 0
+      ? stations
+          .filter(
+            (s) =>
+              s.name.toLowerCase().includes(q) ||
+              s.area.toLowerCase().includes(q) ||
+              s.source.toLowerCase().includes(q)
+          )
+          .slice(0, 8)
+      : [];
 
-  // Close search dropdown on click outside
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
       if (searchContainerRef.current && !searchContainerRef.current.contains(event.target as Node)) {
@@ -78,6 +97,27 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
     title: 'SAANS Air Intelligence',
     subtitle: 'Hyperlocal environmental monitoring for Bengaluru'
   };
+
+  const freshness = summary?.data_freshness_status || (isBackendReachable ? 'unavailable' : 'offline');
+  const formattedUpdated = summary?.latest_observation_time
+    ? formatTimestamp(summary.latest_observation_time)
+    : isBackendReachable
+      ? 'No observations'
+      : 'Backend offline';
+
+  const statusBadgeConfig = (() => {
+    if (!isBackendReachable) {
+      return { bg: '#FEE2E2', color: '#991B1B', border: '#FECACA', dot: '#DC2626', text: 'API OFFLINE' };
+    }
+    const fStyle = getFreshnessStyle(freshness, summary?.observation_age_hours);
+    return {
+      bg: fStyle.bg,
+      color: fStyle.color,
+      border: fStyle.border,
+      dot: fStyle.dot,
+      text: fStyle.label.toUpperCase(),
+    };
+  })();
 
   return (
     <>
@@ -117,58 +157,65 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           </button>
 
           <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
-            <h1 style={{
-              fontSize: '1.2rem',
-              fontWeight: 700,
-              color: 'var(--text-primary)',
-              lineHeight: 1.2,
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis'
-            }}>
+            <h1
+              style={{
+                fontSize: '1.18rem',
+                fontWeight: 700,
+                color: 'var(--text-primary)',
+                margin: 0,
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis'
+              }}
+            >
               {pageInfo.title}
             </h1>
-            <span style={{
-              fontSize: '0.75rem',
-              color: 'var(--text-secondary)',
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis'
-            }} className="header-subtitle-text">
+            <span
+              className="header-subtitle-text"
+              style={{
+                fontSize: '0.75rem',
+                color: 'var(--text-secondary)',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis'
+              }}
+            >
               {pageInfo.subtitle}
             </span>
           </div>
         </div>
 
-        {/* Middle: Location search input */}
-        <div 
+        {/* Center: Live Station Search Input */}
+        <div
           ref={searchContainerRef}
-          style={{ 
-            position: 'relative', 
+          style={{
+            position: 'relative',
             width: '280px',
-            maxWidth: '100%' 
+            maxWidth: '100%'
           }}
           className="header-search-container"
         >
-          <div style={{
-            display: 'flex',
-            alignItems: 'center',
-            background: '#FFFFFF',
-            border: `1px solid ${isSearchFocused ? 'var(--primary-green)' : 'var(--border-color)'}`,
-            borderRadius: 'var(--radius-md)',
-            padding: '0.45rem 0.75rem',
-            gap: '0.5rem',
-            boxShadow: 'var(--shadow-sm)',
-            transition: 'border-color var(--transition-fast)'
-          }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              background: '#FFFFFF',
+              border: `1px solid ${isSearchFocused ? 'var(--primary-green)' : 'var(--border-color)'}`,
+              borderRadius: 'var(--radius-md)',
+              padding: '0.45rem 0.75rem',
+              gap: '0.5rem',
+              boxShadow: 'var(--shadow-sm)',
+              transition: 'border-color var(--transition-fast)'
+            }}
+          >
             <Search size={15} style={{ color: isSearchFocused ? 'var(--primary-green)' : 'var(--text-muted)' }} />
             <input
               type="text"
-              placeholder="Search station, ward, area..."
+              placeholder="Search live stations..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               onFocus={() => setIsSearchFocused(true)}
-              aria-label="Search monitoring stations or wards"
+              aria-label="Search monitoring stations"
               style={{
                 background: 'transparent',
                 border: 'none',
@@ -196,40 +243,43 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             )}
           </div>
 
-          {/* Search dropdown results */}
           {isSearchFocused && searchResults.length > 0 && (
-            <div style={{
-              position: 'absolute',
-              top: 'calc(100% + 6px)',
-              left: 0,
-              right: 0,
-              background: '#FFFFFF',
-              border: '1px solid var(--border-color)',
-              borderRadius: 'var(--radius-md)',
-              boxShadow: 'var(--shadow-floating)',
-              zIndex: 50,
-              overflow: 'hidden',
-              maxHeight: '320px',
-              overflowY: 'auto'
-            }}>
-              <div style={{
-                padding: '0.45rem 0.75rem',
-                background: 'var(--bg-card-subtle)',
-                borderBottom: '1px solid var(--border-subtle)',
-                fontSize: '0.68rem',
-                color: 'var(--text-muted)',
-                fontWeight: 600,
-                textTransform: 'uppercase'
-              }}>
-                Matched Bengaluru Locations ({searchResults.length})
+            <div
+              style={{
+                position: 'absolute',
+                top: 'calc(100% + 6px)',
+                left: 0,
+                right: 0,
+                background: '#FFFFFF',
+                border: '1px solid var(--border-color)',
+                borderRadius: 'var(--radius-md)',
+                boxShadow: 'var(--shadow-floating)',
+                zIndex: 50,
+                overflow: 'hidden',
+                maxHeight: '320px',
+                overflowY: 'auto'
+              }}
+            >
+              <div
+                style={{
+                  padding: '0.45rem 0.75rem',
+                  background: 'var(--bg-card-subtle)',
+                  borderBottom: '1px solid var(--border-subtle)',
+                  fontSize: '0.68rem',
+                  color: 'var(--text-muted)',
+                  fontWeight: 600,
+                  textTransform: 'uppercase'
+                }}
+              >
+                Matched CPCB Stations ({searchResults.length})
               </div>
 
-              {searchResults.map((item) => (
+              {searchResults.map((st) => (
                 <div
-                  key={item.id}
+                  key={st.id}
                   onClick={() => {
-                    if (onSelectStationOrWard) {
-                      onSelectStationOrWard(item.id, item.type);
+                    if (onSelectStation) {
+                      onSelectStation(st.id);
                     }
                     setIsSearchFocused(false);
                     setSearchQuery('');
@@ -240,40 +290,43 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                     cursor: 'pointer',
                     display: 'flex',
                     alignItems: 'center',
-                    justifyContent: 'space-between',
-                    transition: 'background var(--transition-fast)'
+                    justifyContent: 'space-between'
                   }}
-                  onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--bg-card-subtle)'; }}
-                  onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.background = 'var(--bg-card-subtle)';
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.background = 'transparent';
+                  }}
                 >
                   <div>
                     <div style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                      {item.title}
+                      {st.name}
                     </div>
                     <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
-                      {item.subtitle}
+                      {st.source} • {st.area}
                     </div>
                   </div>
 
-                  <div style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.4rem'
-                  }}>
-                    <span style={{
-                      fontFamily: 'var(--font-mono)',
-                      fontSize: '0.76rem',
-                      fontWeight: 700,
-                      color: getAqiCategoryColor(item.category)
-                    }}>
-                      AQI {item.aqi}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                    <span
+                      style={{
+                        fontFamily: 'var(--font-mono)',
+                        fontSize: '0.76rem',
+                        fontWeight: 700,
+                        color: getAqiCategoryColor(st.category)
+                      }}
+                    >
+                      {st.currentAqi !== null ? `AQI ${st.currentAqi}` : 'N/A'}
                     </span>
-                    <span style={{
-                      width: '8px',
-                      height: '8px',
-                      borderRadius: '50%',
-                      background: getAqiCategoryColor(item.category)
-                    }} />
+                    <span
+                      style={{
+                        width: '8px',
+                        height: '8px',
+                        borderRadius: '50%',
+                        background: getAqiCategoryColor(st.category)
+                      }}
+                    />
                   </div>
                 </div>
               ))}
@@ -281,10 +334,9 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           )}
         </div>
 
-        {/* Right side: Bengaluru badge, Demo Mode indicator & Last updated */}
+        {/* Right side: Bengaluru badge, Dynamic Freshness & Timestamp */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexShrink: 0 }}>
-          {/* Bengaluru City Badge */}
-          <div 
+          <div
             className="header-location-badge"
             style={{
               display: 'flex',
@@ -300,11 +352,12 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             }}
           >
             <MapPin size={13} style={{ color: 'var(--primary-green)' }} />
-            <span><strong style={{ color: 'var(--text-primary)' }}>Bengaluru</strong>, KA (12.97° N, 77.59° E)</span>
+            <span>
+              <strong style={{ color: 'var(--text-primary)' }}>Bengaluru</strong>, KA
+            </span>
           </div>
 
-          {/* Last updated label */}
-          <div 
+          <div
             className="header-timestamp"
             style={{
               display: 'flex',
@@ -315,111 +368,131 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             }}
           >
             <Clock size={13} />
-            <span>Updated: <strong style={{ color: 'var(--text-secondary)' }}>{DEMO_METADATA.lastUpdatedFormatted}</strong></span>
+            <span>
+              Obs: <strong style={{ color: 'var(--text-secondary)' }}>{formattedUpdated}</strong>
+            </span>
           </div>
 
-          {/* DEMO MODE BADGE */}
           <button
-            onClick={() => setShowDemoInfoModal(true)}
-            aria-label="View demonstration mode details"
-            className="badge-demo"
+            onClick={() => setShowProvenanceModal(true)}
+            aria-label="View data provenance and freshness details"
             style={{
               cursor: 'pointer',
               display: 'inline-flex',
               alignItems: 'center',
-              gap: '0.35rem'
+              gap: '0.35rem',
+              fontFamily: 'var(--font-mono)',
+              fontSize: '0.68rem',
+              fontWeight: 700,
+              letterSpacing: '0.03em',
+              padding: '0.25rem 0.65rem',
+              borderRadius: 'var(--radius-full)',
+              background: statusBadgeConfig.bg,
+              color: statusBadgeConfig.color,
+              border: `1px solid ${statusBadgeConfig.border}`
             }}
           >
-            <span style={{
-              width: '6px',
-              height: '6px',
-              borderRadius: '50%',
-              background: '#d97706'
-            }} />
-            <span>DEMO MODE</span>
+            <span
+              style={{
+                width: '6px',
+                height: '6px',
+                borderRadius: '50%',
+                background: statusBadgeConfig.dot
+              }}
+            />
+            <span>{statusBadgeConfig.text}</span>
             <Info size={12} />
           </button>
         </div>
       </header>
 
-      {/* Demo Mode Modal (Light theme) */}
-      {showDemoInfoModal && (
-        <div style={{
-          position: 'fixed',
-          inset: 0,
-          background: 'rgba(23, 27, 24, 0.45)',
-          backdropFilter: 'blur(4px)',
-          zIndex: 100,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          padding: '1rem'
-        }}>
-          <div 
+      {/* Data Provenance Modal */}
+      {showProvenanceModal && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(23, 27, 24, 0.45)',
+            backdropFilter: 'blur(4px)',
+            zIndex: 100,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '1rem'
+          }}
+        >
+          <div
             className="modal-animate-enter"
             style={{
               background: '#FFFFFF',
               border: '1px solid var(--border-color)',
               borderRadius: 'var(--radius-lg)',
-              maxWidth: '520px',
+              maxWidth: '540px',
               width: '100%',
               padding: '1.5rem',
               boxShadow: 'var(--shadow-modal)'
             }}
           >
-            <div style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              marginBottom: '1rem'
-            }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <span className="badge-demo">DATA PROVENANCE NOTICE</span>
-                <h3 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-primary)' }}>Demonstration Mode Active</h3>
+                <span className="badge-simulated">DATA PROVENANCE & SCIENTIFIC AUDIT</span>
               </div>
               <button
-                onClick={() => setShowDemoInfoModal(false)}
+                onClick={() => setShowProvenanceModal(false)}
                 aria-label="Close dialog"
-                style={{
-                  background: 'transparent',
-                  border: 'none',
-                  color: 'var(--text-muted)',
-                  cursor: 'pointer',
-                  padding: '4px'
-                }}
+                style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '4px' }}
               >
                 <X size={18} />
               </button>
             </div>
 
-            <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '1rem', lineHeight: 1.5 }}>
-              All monitoring station values, particulate levels, spatial hot-spots, and causal attributions in this dashboard are generated by the <strong>SAANS Hyperlocal Simulation Engine</strong> for UI testing and evaluation ahead of the 14 October 2026 milestone.
+            <h3 style={{ fontSize: '1.08rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '0.5rem' }}>
+              SAANS Live Data Sources & Classification
+            </h3>
+            <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginBottom: '1rem', lineHeight: 1.5 }}>
+              SAANS strictly separates ground sensor telemetry, atmospheric model forecasts, derived calculations, and citizen submissions.
             </p>
 
-            <div style={{
-              background: 'var(--bg-card-subtle)',
-              border: '1px solid var(--border-color)',
-              borderRadius: 'var(--radius-md)',
-              padding: '0.85rem',
-              fontSize: '0.78rem',
-              color: 'var(--text-secondary)',
-              marginBottom: '1.25rem',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '0.4rem'
-            }}>
-              <div><strong style={{ color: 'var(--text-primary)' }}>Target City:</strong> Bengaluru, Karnataka (BBMP 198 Wards)</div>
-              <div><strong style={{ color: 'var(--text-primary)' }}>Station Coordinates:</strong> Valid geolocations (BTM Layout, Peenya, Silk Board, Indiranagar, etc.)</div>
-              <div><strong style={{ color: 'var(--text-primary)' }}>Status:</strong> Standalone client-side operational sandbox (Backend decoupled)</div>
-              <div><strong style={{ color: 'var(--text-primary)' }}>Dataset Version:</strong> {DEMO_METADATA.datasetVersion}</div>
+            <div
+              style={{
+                background: 'var(--bg-card-subtle)',
+                border: '1px solid var(--border-color)',
+                borderRadius: 'var(--radius-md)',
+                padding: '0.9rem',
+                fontSize: '0.78rem',
+                color: 'var(--text-secondary)',
+                marginBottom: '1.25rem',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '0.45rem'
+              }}
+            >
+              <div>
+                <strong style={{ color: 'var(--text-primary)' }}>CPCB Ground Telemetry (Sub-Index Scale):</strong> CPCB / data.gov.in resource <code>3b01bcb8-0b14-4abf-b6f2-c1bfd384ba69</code> ({summary?.active_stations_count ?? stations.filter((s) => s.source !== 'OpenAQ').length} active stations, freshness: <strong>{freshness.toUpperCase()}</strong>) publishes pre-computed <strong>0–500 pollutant AQI sub-indices</strong> (<code>cpcb_subindex</code>), not physical µg/m³ or mg/m³ concentrations.
+              </div>
+              <div>
+                <strong style={{ color: 'var(--text-primary)' }}>OpenAQ v3 Supplementary Monitors (Physical Concentrations):</strong> Partner and community feeds via OpenAQ API v3 ({summary?.supplementary_openaq_stations_count ?? stations.filter((s) => s.source === 'OpenAQ').length} feeds: {stations.filter((s) => s.source === 'OpenAQ' && s.openaqStationType === 'reference_mirror').length} CPCB/KSPCB reference mirrors [{stations.filter((s) => Boolean(s.mirrorsStationId)).length} co-located with primary CPCB] + {stations.filter((s) => s.source === 'OpenAQ' && s.openaqStationType === 'community_monitor').length} independent AirGradient community monitors) preserve original physical concentration units (<code>µg/m³</code>, <code>ppb</code>, <code>openaq_concentration</code>) without unit conversion and are excluded from CPCB citywide AQI calculations.
+              </div>
+              <div>
+                <strong style={{ color: 'var(--text-primary)' }}>Modelled Forecasts & Weather (Physical Concentrations):</strong> Open-Meteo / CAMS regional outputs (<code>modelled_concentration</code> in µg/m³ / mg/m³). Modelled NAQI is derived only where complete rolling 24h/8h CPCB windows exist; no XGBoost bias correction is active yet.
+              </div>
+              <div>
+                <strong style={{ color: 'var(--text-primary)' }}>Derived Calculations:</strong> Station &amp; citywide AQI aggregated directly from CPCB sub-indices (max operator, &ge;3 pollutants incl. PM2.5/PM10), derived PM2.5/PM10 ratios (breakpoint-inverted), and ventilation coefficient.
+              </div>
+              <div>
+                <strong style={{ color: 'var(--text-primary)' }}>Spatial Coverage:</strong> Nearest-station geodesic coverage (official 198-ward BBMP polygons and Kriging are not included in this build).
+              </div>
+              <div>
+                <strong style={{ color: 'var(--text-primary)' }}>Freshness Thresholds (SAANS display thresholds):</strong> Fresh (0–3h), Delayed (&gt;3–24h), Stale (&gt;24–72h), Outdated (&gt;72h). Outdated (&gt;72h), unknown-unit, and flagged CO anomalies are hidden from current numeric summaries.
+              </div>
+              <div>
+                <strong style={{ color: 'var(--text-primary)' }}>User-Submitted:</strong> Citizen pollution reports persisted in PostGIS (unverified until reviewed).
+              </div>
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <button
-                onClick={() => setShowDemoInfoModal(false)}
-                className="btn-primary"
-              >
-                Understood
+              <button onClick={() => setShowProvenanceModal(false)} className="btn-primary">
+                Close
               </button>
             </div>
           </div>
@@ -428,26 +501,14 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
 
       <style>{`
         @media (max-width: 1024px) {
-          .mobile-header-menu-btn {
-            display: block !important;
-          }
-          .header-subtitle-text {
-            display: none !important;
-          }
-          .header-location-badge {
-            display: none !important;
-          }
-          .header-timestamp {
-            display: none !important;
-          }
-          .header-search-container {
-            width: 180px !important;
-          }
+          .mobile-header-menu-btn { display: block !important; }
+          .header-subtitle-text { display: none !important; }
+          .header-location-badge { display: none !important; }
+          .header-timestamp { display: none !important; }
+          .header-search-container { width: 180px !important; }
         }
         @media (max-width: 640px) {
-          .header-search-container {
-            display: none !important;
-          }
+          .header-search-container { display: none !important; }
         }
       `}</style>
     </>

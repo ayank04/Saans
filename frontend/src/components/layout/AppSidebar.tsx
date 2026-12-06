@@ -14,14 +14,14 @@ import {
   ChevronRight
 } from 'lucide-react';
 
-export type NavItemKey = 
-  | 'overview' 
-  | 'map' 
-  | 'wards' 
-  | 'forecasts' 
-  | 'why' 
-  | 'health' 
-  | 'routes' 
+export type NavItemKey =
+  | 'overview'
+  | 'map'
+  | 'wards'
+  | 'forecasts'
+  | 'why'
+  | 'health'
+  | 'routes'
   | 'reports';
 
 interface AppSidebarProps {
@@ -31,24 +31,25 @@ interface AppSidebarProps {
   onCloseMobile: () => void;
   isCollapsed: boolean;
   onToggleCollapse: () => void;
+  aqiCategory?: string | null;
+  reportsCount?: number | null;
 }
 
 interface NavItemConfig {
   key: NavItemKey;
   label: string;
-  badge?: string;
   icon: React.ComponentType<{ size?: number; className?: string }>;
 }
 
 const NAV_ITEMS: NavItemConfig[] = [
   { key: 'overview', label: 'Overview', icon: LayoutDashboard },
   { key: 'map', label: 'Air Quality Map', icon: MapPin },
-  { key: 'wards', label: 'Ward Intelligence', icon: Building2 },
+  { key: 'wards', label: 'Monitoring Coverage', icon: Building2 },
   { key: 'forecasts', label: 'Forecasts', icon: TrendingUp },
   { key: 'why', label: 'Why Is the Air Bad?', icon: HelpCircle },
-  { key: 'health', label: 'Health Alerts', icon: HeartPulse, badge: 'Active' },
+  { key: 'health', label: 'Health Alerts', icon: HeartPulse },
   { key: 'routes', label: 'Clean Routes', icon: Navigation },
-  { key: 'reports', label: 'Citizen Reports', icon: AlertTriangle, badge: '4 New' }
+  { key: 'reports', label: 'Citizen Reports', icon: AlertTriangle }
 ];
 
 export const AppSidebar: React.FC<AppSidebarProps> = ({
@@ -57,13 +58,14 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
   isMobileOpen,
   onCloseMobile,
   isCollapsed,
-  onToggleCollapse
+  onToggleCollapse,
+  aqiCategory,
+  reportsCount
 }) => {
   return (
     <>
-      {/* Mobile backdrop */}
       {isMobileOpen && (
-        <div 
+        <div
           onClick={onCloseMobile}
           aria-hidden="true"
           style={{
@@ -77,8 +79,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
         />
       )}
 
-      {/* Floating sidebar wrapper */}
-      <div 
+      <div
         className={`floating-sidebar-container ${isMobileOpen ? 'mobile-open' : ''}`}
         style={{
           width: isCollapsed ? '92px' : '266px',
@@ -95,61 +96,63 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
           }}
         >
           {/* Brand header */}
-          <div style={{
-            padding: isCollapsed ? '1.25rem 0.5rem' : '1.25rem 1.15rem',
-            borderBottom: '1px solid var(--border-subtle)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: isCollapsed ? 'center' : 'space-between'
-          }}>
-            <div style={{
+          <div
+            style={{
+              padding: isCollapsed ? '1.25rem 0.5rem' : '1.25rem 1.15rem',
+              borderBottom: '1px solid var(--border-subtle)',
               display: 'flex',
               alignItems: 'center',
-              gap: '0.75rem',
-              overflow: 'hidden'
-            }}>
-              <div style={{
-                width: '36px',
-                height: '36px',
-                borderRadius: '10px',
-                background: 'var(--primary-green)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: '#FFFFFF',
-                boxShadow: '0 2px 8px rgba(35, 134, 54, 0.25)',
-                flexShrink: 0
-              }}>
+              justifyContent: isCollapsed ? 'center' : 'space-between'
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', overflow: 'hidden' }}>
+              <div
+                style={{
+                  width: '36px',
+                  height: '36px',
+                  borderRadius: '10px',
+                  background: 'var(--primary-green)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: '#FFFFFF',
+                  boxShadow: '0 2px 8px rgba(35, 134, 54, 0.25)',
+                  flexShrink: 0
+                }}
+              >
                 <Wind size={20} strokeWidth={2.4} />
               </div>
 
               {!isCollapsed && (
                 <div style={{ display: 'flex', flexDirection: 'column' }}>
-                  <span style={{
-                    fontFamily: 'var(--font-display)',
-                    fontWeight: 800,
-                    fontSize: '1.18rem',
-                    letterSpacing: '0.04em',
-                    color: 'var(--text-primary)',
-                    lineHeight: 1.1
-                  }}>
+                  <span
+                    style={{
+                      fontFamily: 'var(--font-display)',
+                      fontWeight: 800,
+                      fontSize: '1.18rem',
+                      letterSpacing: '0.04em',
+                      color: 'var(--text-primary)',
+                      lineHeight: 1.1
+                    }}
+                  >
                     SAANS
                   </span>
-                  <span style={{
-                    fontSize: '0.67rem',
-                    fontWeight: 600,
-                    color: 'var(--primary-green)',
-                    letterSpacing: '0.02em',
-                    textTransform: 'uppercase',
-                    marginTop: '2px'
-                  }}>
+                  <span
+                    style={{
+                      fontSize: '0.67rem',
+                      fontWeight: 600,
+                      color: 'var(--primary-green)',
+                      letterSpacing: '0.02em',
+                      textTransform: 'uppercase',
+                      marginTop: '2px'
+                    }}
+                  >
                     Hyperlocal Air Intelligence
                   </span>
                 </div>
               )}
             </div>
 
-            {/* Mobile close button */}
             <button
               onClick={onCloseMobile}
               className="mobile-close-btn"
@@ -168,10 +171,10 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
           </div>
 
           {/* Navigation items list */}
-          <nav 
-            style={{ 
-              flex: 1, 
-              padding: '0.85rem 0.65rem', 
+          <nav
+            style={{
+              flex: 1,
+              padding: '0.85rem 0.65rem',
               overflowY: 'auto',
               display: 'flex',
               flexDirection: 'column',
@@ -181,6 +184,13 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const isActive = activeNav === item.key;
+
+              let dynamicBadge: string | null = null;
+              if (item.key === 'health' && aqiCategory && aqiCategory !== 'Unavailable') {
+                dynamicBadge = aqiCategory;
+              } else if (item.key === 'reports' && typeof reportsCount === 'number' && reportsCount > 0) {
+                dynamicBadge = `${reportsCount}`;
+              }
 
               return (
                 <button
@@ -221,12 +231,14 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                     }
                   }}
                 >
-                  <div style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    color: isActive ? 'var(--primary-green)' : 'var(--text-muted)'
-                  }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      color: isActive ? 'var(--primary-green)' : 'var(--text-muted)'
+                    }}
+                  >
                     <Icon size={18} />
                   </div>
 
@@ -236,17 +248,19 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                     </span>
                   )}
 
-                  {!isCollapsed && item.badge && (
-                    <span style={{
-                      fontSize: '0.62rem',
-                      fontWeight: 700,
-                      padding: '0.12rem 0.45rem',
-                      borderRadius: 'var(--radius-full)',
-                      background: item.key === 'health' ? '#FEE2E2' : '#DCFCE7',
-                      color: item.key === 'health' ? '#B91C1C' : '#15803D',
-                      border: item.key === 'health' ? '1px solid #FECACA' : '1px solid #BBF7D0'
-                    }}>
-                      {item.badge}
+                  {!isCollapsed && dynamicBadge && (
+                    <span
+                      style={{
+                        fontSize: '0.62rem',
+                        fontWeight: 700,
+                        padding: '0.12rem 0.45rem',
+                        borderRadius: 'var(--radius-full)',
+                        background: item.key === 'health' ? '#FEF3C7' : '#DCFCE7',
+                        color: item.key === 'health' ? '#92400E' : '#15803D',
+                        border: item.key === 'health' ? '1px solid #FDE68A' : '1px solid #BBF7D0'
+                      }}
+                    >
+                      {dynamicBadge}
                     </span>
                   )}
                 </button>
@@ -254,65 +268,62 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
             })}
           </nav>
 
-          {/* Sidebar Footer / Collapse toggle */}
-          <div style={{
-            padding: isCollapsed ? '0.75rem 0.4rem' : '0.85rem 0.95rem',
-            borderTop: '1px solid var(--border-subtle)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '0.5rem',
-            background: 'var(--bg-card)'
-          }}>
+          {/* Bottom Collapse Toggle */}
+          <div
+            style={{
+              padding: '0.85rem',
+              borderTop: '1px solid var(--border-subtle)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '0.65rem'
+            }}
+          >
             {!isCollapsed && (
-              <div style={{
-                background: 'var(--bg-card-subtle)',
-                border: '1px solid var(--border-color)',
-                borderRadius: 'var(--radius-sm)',
-                padding: '0.5rem 0.65rem',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '0.2rem'
-              }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                  <span className="badge-demo" style={{ fontSize: '0.58rem', padding: '0.1rem 0.35rem' }}>DEMO DATA</span>
-                  <span style={{ fontSize: '0.68rem', color: 'var(--text-secondary)' }}>Bengaluru 2026</span>
+              <div
+                style={{
+                  background: 'var(--bg-card-subtle)',
+                  border: '1px solid var(--border-color)',
+                  borderRadius: 'var(--radius-md)',
+                  padding: '0.65rem 0.75rem',
+                  fontSize: '0.71rem',
+                  color: 'var(--text-secondary)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '0.2rem'
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>Bengaluru Grid</span>
+                  <span style={{ color: 'var(--primary-green)', fontWeight: 600 }}>CPCB + Open-Meteo</span>
                 </div>
-                <p style={{ fontSize: '0.66rem', color: 'var(--text-muted)', lineHeight: 1.3 }}>
-                  Simulated environmental intelligence for UI validation.
-                </p>
+                <span style={{ fontSize: '0.66rem', color: 'var(--text-muted)' }}>
+                  PostGIS Spatial DB • WGS84
+                </span>
               </div>
             )}
 
-            {/* Desktop collapse button */}
             <button
               onClick={onToggleCollapse}
-              aria-label={isCollapsed ? 'Expand navigation sidebar' : 'Collapse navigation sidebar'}
-              className="sidebar-collapse-btn"
+              className="desktop-collapse-btn"
+              aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
               style={{
                 display: 'flex',
                 alignItems: 'center',
-                justifyContent: isCollapsed ? 'center' : 'space-between',
+                justifyContent: 'center',
+                gap: '0.45rem',
                 width: '100%',
-                padding: '0.45rem 0.6rem',
-                background: 'transparent',
+                padding: '0.45rem',
+                background: 'var(--bg-card-subtle)',
                 border: '1px solid var(--border-color)',
                 borderRadius: 'var(--radius-sm)',
                 color: 'var(--text-secondary)',
                 cursor: 'pointer',
-                fontSize: '0.74rem',
-                transition: 'all var(--transition-fast)'
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.background = 'var(--bg-card-subtle)';
-                e.currentTarget.style.color = 'var(--text-primary)';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.background = 'transparent';
-                e.currentTarget.style.color = 'var(--text-secondary)';
+                fontSize: '0.75rem',
+                fontWeight: 500
               }}
             >
-              {!isCollapsed && <span>Collapse Sidebar</span>}
               {isCollapsed ? <ChevronRight size={15} /> : <ChevronLeft size={15} />}
+              {!isCollapsed && <span>Collapse</span>}
             </button>
           </div>
         </aside>
@@ -322,27 +333,18 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
         @media (max-width: 1024px) {
           .floating-sidebar-container {
             position: fixed !important;
-            top: 0;
-            left: 0;
-            padding: 0 !important;
-            transform: translateX(-100%);
-            width: 250px !important;
-            min-width: 250px !important;
-            z-index: 50 !important;
+            left: -290px !important;
+            top: 0 !important;
+            padding: 0.75rem !important;
+            transition: left 260ms cubic-bezier(0.16, 1, 0.3, 1) !important;
           }
           .floating-sidebar-container.mobile-open {
-            transform: translateX(0) !important;
-          }
-          .floating-sidebar-inner {
-            border-radius: 0 !important;
-            height: 100vh !important;
-            width: 250px !important;
-            min-width: 250px !important;
+            left: 0 !important;
           }
           .mobile-close-btn {
             display: block !important;
           }
-          .sidebar-collapse-btn {
+          .desktop-collapse-btn {
             display: none !important;
           }
         }

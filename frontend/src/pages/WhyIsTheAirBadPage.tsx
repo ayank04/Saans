@@ -1,164 +1,268 @@
-import React from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  fetchEnvironmentalAnalysis,
+  formatTimestamp,
+  type EnvironmentalAnalysisData,
+} from '../services/api';
 import { IntelligencePanel } from '../components/dashboard/IntelligencePanel';
-import { Car, Wind, Flame, Factory } from 'lucide-react';
+import { FreshnessBadge } from '../components/common/FreshnessBadge';
+import { Wind, Thermometer, Droplets, Gauge, Compass, RefreshCw, AlertTriangle, Layers } from 'lucide-react';
 
 export const WhyIsTheAirBadPage: React.FC = () => {
+  const [analysis, setAnalysis] = useState<EnvironmentalAnalysisData | null>(null);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const loadAnalysis = useCallback(async () => {
+    setIsLoading(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetchEnvironmentalAnalysis();
+      if (!res) {
+        setErrorMsg('Unable to load environmental analysis from backend.');
+      }
+      setAnalysis(res);
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to load analysis.');
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadAnalysis();
+  }, [loadAnalysis]);
+
+  const weather = analysis?.weather_context;
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', paddingBottom: '2.5rem' }}>
       {/* Header Bar */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '1rem' }}>
         <div>
           <h2 style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0, color: 'var(--text-primary)' }}>
-            Source Attribution & Causal Intelligence
+            Atmospheric Dispersion & Rule-Based Causal Intelligence
           </h2>
           <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-            Empirical multi-variate breakdown isolating why Bengaluru's air quality degrades during specific diurnal windows
+            Transparent physical analysis combining CPCB measured pollutants with Open-Meteo meteorological dispersion
           </p>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <span className="badge-demo">POTENTIAL CONTRIBUTORS</span>
-          <span className="badge-simulated">Causal Model v0.4</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+          {analysis && (
+            <FreshnessBadge
+              status={analysis.data_freshness_status}
+              showThresholdNote
+              compact
+            />
+          )}
+          <span
+            style={{
+              fontSize: '0.68rem',
+              fontFamily: 'var(--font-mono)',
+              fontWeight: 700,
+              padding: '3px 9px',
+              borderRadius: 'var(--radius-full)',
+              background: '#EFF6FF',
+              color: '#1D4ED8',
+              border: '1px solid #BFDBFE',
+            }}
+          >
+            RULE-BASED + MODELLED WEATHER
+          </span>
+          <button onClick={loadAnalysis} className="btn-secondary" style={{ fontSize: '0.72rem', padding: '4px 10px' }}>
+            <RefreshCw size={12} className={isLoading ? 'animate-spin' : ''} /> Refresh
+          </button>
         </div>
       </div>
 
-      {/* Primary Intelligence Panel */}
-      <IntelligencePanel />
+      {analysis?.is_stale && (
+        <div
+          style={{
+            background: '#FEF3C7',
+            border: '1px solid #FCD34D',
+            borderRadius: 'var(--radius-md)',
+            padding: '0.85rem 1.1rem',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.6rem',
+            color: '#92400E',
+            fontSize: '0.8rem',
+          }}
+        >
+          <AlertTriangle size={17} style={{ flexShrink: 0 }} />
+          <span>
+            <strong>Data Freshness Notice:</strong> Measured CPCB pollutant baseline ({analysis.data_freshness_status.toUpperCase()}
+            {analysis.observation_timestamp ? `, obs: ${formatTimestamp(analysis.observation_timestamp)}` : ''}) lags behind current Open-Meteo meteorological conditions. Interpret cross-source dispersion relationships accordingly.
+          </span>
+        </div>
+      )}
 
-      {/* Detailed 4-Factor Analytical Deep-Dive (Light theme) */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))',
-        gap: '1.25rem'
-      }}>
-        {/* Factor 1: Traffic Bottlenecks */}
-        <div className="card-base card-interactive" style={{ padding: '1.25rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', marginBottom: '0.75rem' }}>
-            <div style={{
-              width: '34px',
-              height: '34px',
-              borderRadius: '8px',
-              background: '#FEE2E2',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: '#B91C1C'
-            }}>
-              <Car size={18} />
+      {errorMsg && (
+        <div
+          style={{
+            background: '#FEF2F2',
+            border: '1px solid #FECACA',
+            borderRadius: 'var(--radius-md)',
+            padding: '0.85rem 1rem',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.5rem',
+            color: '#991B1B',
+            fontSize: '0.8rem',
+          }}
+        >
+          <AlertTriangle size={16} />
+          <span>{errorMsg}</span>
+        </div>
+      )}
+
+      {/* Physical Dispersion Metrics Summary */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem' }}>
+        {analysis?.ventilation_coefficient_m2_s !== null && analysis?.ventilation_coefficient_m2_s !== undefined && (
+          <div className="card-base" style={{ padding: '1rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
+                Ventilation Coefficient
+              </span>
+              <span className="badge-simulated">MODELLED METEOROLOGY</span>
             </div>
-            <div>
-              <h3 style={{ fontSize: '0.95rem', fontWeight: 700, margin: 0, color: 'var(--text-primary)' }}>
-                1. Vehicular Congestion & Stop-and-Go Fleets
-              </h3>
-              <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>Estimated Share: 42% of Urban PM2.5</span>
+            <div className="tabular-nums" style={{ fontSize: '1.6rem', fontWeight: 800, color: 'var(--primary-green)', fontFamily: 'var(--font-mono)', marginTop: '0.35rem' }}>
+              {analysis.ventilation_coefficient_m2_s.toLocaleString()} m²/s
+            </div>
+            <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
+              {analysis?.ventilation_status || 'Wind speed × boundary layer height'}
             </div>
           </div>
+        )}
 
-          <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', lineHeight: 1.5, marginBottom: '0.75rem' }}>
-            Bengaluru registered over 11 million motor vehicles. During peak morning (08:30–10:30) and evening (18:30–21:00) jams on the Outer Ring Road (ORR), vehicles idle in low-gear mode. This multiplies hydrocarbon emissions and generates localized ultrafine carbon black that registers as immediate PM2.5 spikes.
-          </p>
+        {analysis &&
+          analysis.data_freshness_status !== 'outdated' &&
+          analysis.data_freshness_status !== 'unavailable' &&
+          analysis.pm25_pm10_ratio !== null &&
+          analysis.pm25_pm10_ratio !== undefined && (
+            <div className="card-base" style={{ padding: '1rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
+                  PM2.5 / PM10 Ratio {analysis?.pm25_pm10_ratio_semantics === 'derived_concentration' ? '(Derived)' : ''}
+                </span>
+                <span className="badge-simulated">DERIVED</span>
+              </div>
+              <div className="tabular-nums" style={{ fontSize: '1.6rem', fontWeight: 800, color: 'var(--text-primary)', fontFamily: 'var(--font-mono)', marginTop: '0.35rem' }}>
+                {analysis.pm25_pm10_ratio.toFixed(2)}
+              </div>
+              <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
+                {`${
+                  analysis.pm25_pm10_ratio >= 0.6
+                    ? 'Fine combustion aerosol signature (>=0.60)'
+                    : analysis.pm25_pm10_ratio <= 0.45
+                      ? 'Coarse dust / resuspension signature (<=0.45)'
+                      : 'Mixed fine & coarse particulate profile'
+                }${analysis.pm25_pm10_ratio_semantics === 'derived_concentration' ? ' • inverted from CPCB sub-indices' : ''}`}
+              </div>
+            </div>
+          )}
 
-          <div style={{ background: 'var(--bg-card-subtle)', borderRadius: 'var(--radius-sm)', padding: '0.65rem', fontSize: '0.73rem', color: 'var(--text-secondary)', border: '1px solid var(--border-color)' }}>
-            <strong style={{ color: 'var(--text-primary)' }}>Key Hotspots:</strong> Central Silk Board, Tin Factory / KR Puram, Goraguntepalya, Hebbal Flyover.
+        {analysis &&
+          analysis.data_freshness_status !== 'outdated' &&
+          analysis.data_freshness_status !== 'unavailable' &&
+          analysis.dominant_pollutant && (
+            <div className="card-base" style={{ padding: '1rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
+                  Dominant Measured Pollutant
+                </span>
+                <span style={{ fontSize: '0.62rem', fontFamily: 'var(--font-mono)', fontWeight: 700, padding: '2px 6px', borderRadius: '9999px', background: '#DCFCE7', color: '#15803D' }}>
+                  MEASURED
+                </span>
+              </div>
+              <div className="tabular-nums" style={{ fontSize: '1.6rem', fontWeight: 800, color: 'var(--text-primary)', fontFamily: 'var(--font-mono)', marginTop: '0.35rem' }}>
+                {analysis.dominant_pollutant}
+              </div>
+              <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
+                {analysis?.observation_timestamp
+                  ? `Obs: ${formatTimestamp(analysis.observation_timestamp)}`
+                  : 'No recent observation timestamp'}
+              </div>
+            </div>
+          )}
+      </div>
+
+      {/* Live Modelled Meteorological Context Grid */}
+      <div className="card-base" style={{ padding: '1.25rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.85rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+          <div>
+            <h3 style={{ fontSize: '0.98rem', fontWeight: 700, margin: 0, color: 'var(--text-primary)' }}>
+              Bengaluru Meteorological Context (Open-Meteo Modelled)
+            </h3>
+            <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+              {weather?.timestamp ? `Analysis Time: ${formatTimestamp(weather.timestamp)}` : 'Weather snapshot'}
+            </span>
           </div>
+          <span className="badge-simulated">MODELLED METEOROLOGY</span>
         </div>
 
-        {/* Factor 2: Boundary Inversion */}
-        <div className="card-base card-interactive" style={{ padding: '1.25rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', marginBottom: '0.75rem' }}>
-            <div style={{
-              width: '34px',
-              height: '34px',
-              borderRadius: '8px',
-              background: 'var(--pale-green)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: 'var(--primary-green)'
-            }}>
-              <Wind size={18} />
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '0.85rem' }}>
+          <div style={{ background: 'var(--bg-card-subtle)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', padding: '0.75rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
+              <Thermometer size={14} /> Temperature
             </div>
-            <div>
-              <h3 style={{ fontSize: '0.95rem', fontWeight: 700, margin: 0, color: 'var(--text-primary)' }}>
-                2. Boundary-Layer Nocturnal Inversion
-              </h3>
-              <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>Meteorological Trapping Effect</span>
+            <div className="tabular-nums" style={{ fontSize: '1.15rem', fontWeight: 700, fontFamily: 'var(--font-mono)', marginTop: '0.2rem' }}>
+              {weather?.temperature_c ?? 'N/A'}{weather?.temperature_c !== null && weather?.temperature_c !== undefined ? '°C' : ''}
             </div>
           </div>
 
-          <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', lineHeight: 1.5, marginBottom: '0.75rem' }}>
-            Bengaluru's elevation (920m above sea level) experiences rapid radiative cooling after sunset. A nocturnal thermal inversion forms, suppressing the planetary boundary layer from 1,200m down to under 350m. Ground-level emissions have nowhere to disperse vertically until midday sun breaks the inversion.
-          </p>
-
-          <div style={{ background: 'var(--bg-card-subtle)', borderRadius: 'var(--radius-sm)', padding: '0.65rem', fontSize: '0.73rem', color: 'var(--text-secondary)', border: '1px solid var(--border-color)' }}>
-            <strong style={{ color: 'var(--text-primary)' }}>Current Indicator:</strong> Surface wind speeds &lt; 3.5 km/h; ventilation coefficient below critical threshold.
-          </div>
-        </div>
-
-        {/* Factor 3: Construction & Road Dust */}
-        <div className="card-base card-interactive" style={{ padding: '1.25rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', marginBottom: '0.75rem' }}>
-            <div style={{
-              width: '34px',
-              height: '34px',
-              borderRadius: '8px',
-              background: '#FEF3C7',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: '#92400E'
-            }}>
-              <Factory size={18} />
+          <div style={{ background: 'var(--bg-card-subtle)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', padding: '0.75rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
+              <Droplets size={14} /> Relative Humidity
             </div>
-            <div>
-              <h3 style={{ fontSize: '0.95rem', fontWeight: 700, margin: 0, color: 'var(--text-primary)' }}>
-                3. Road Dust Resuspension & Construction
-              </h3>
-              <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>Estimated Share: 68% of PM10 Overages</span>
+            <div className="tabular-nums" style={{ fontSize: '1.15rem', fontWeight: 700, fontFamily: 'var(--font-mono)', marginTop: '0.2rem' }}>
+              {weather?.relative_humidity_pct ?? 'N/A'}{weather?.relative_humidity_pct !== null && weather?.relative_humidity_pct !== undefined ? '%' : ''}
             </div>
           </div>
 
-          <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', lineHeight: 1.5, marginBottom: '0.75rem' }}>
-            Ongoing Namma Metro construction, continuous utility trenching, and unpaved shoulders generate high coarse particulate loads. Passing vehicles mechanical re-entrain dust particles into the respiratory breathing zone.
-          </p>
-
-          <div style={{ background: 'var(--bg-card-subtle)', borderRadius: 'var(--radius-sm)', padding: '0.65rem', fontSize: '0.73rem', color: 'var(--text-secondary)', border: '1px solid var(--border-color)' }}>
-            <strong style={{ color: 'var(--text-primary)' }}>Key Hotspots:</strong> Whitefield corridor, Sarjapur Road, Bannerghatta Road construction zones.
-          </div>
-        </div>
-
-        {/* Factor 4: Biomass & Waste Burning */}
-        <div className="card-base card-interactive" style={{ padding: '1.25rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', marginBottom: '0.75rem' }}>
-            <div style={{
-              width: '34px',
-              height: '34px',
-              borderRadius: '8px',
-              background: '#FFEDD5',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: '#C2410C'
-            }}>
-              <Flame size={18} />
+          <div style={{ background: 'var(--bg-card-subtle)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', padding: '0.75rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
+              <Wind size={14} /> Surface Wind
             </div>
-            <div>
-              <h3 style={{ fontSize: '0.95rem', fontWeight: 700, margin: 0, color: 'var(--text-primary)' }}>
-                4. Peri-Urban Waste & Biomass Burning
-              </h3>
-              <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>Satellite FIRMS Thermal Anomaly Signals</span>
+            <div className="tabular-nums" style={{ fontSize: '1.15rem', fontWeight: 700, fontFamily: 'var(--font-mono)', marginTop: '0.2rem' }}>
+              {weather?.wind_speed_kmh ?? 'N/A'}{weather?.wind_speed_kmh !== null && weather?.wind_speed_kmh !== undefined ? ' km/h' : ''}
             </div>
           </div>
 
-          <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', lineHeight: 1.5, marginBottom: '0.75rem' }}>
-            Nighttime open burning of dry leaf litter, municipal waste heaps, and seasonal stubble along peri-urban agricultural borders (Anekal, Hoskote, Nelamangala) inject episodic high-potency polycyclic aromatic hydrocarbons and acrid smoke into the city basin.
-          </p>
+          <div style={{ background: 'var(--bg-card-subtle)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', padding: '0.75rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
+              <Compass size={14} /> Wind Direction
+            </div>
+            <div className="tabular-nums" style={{ fontSize: '1.15rem', fontWeight: 700, fontFamily: 'var(--font-mono)', marginTop: '0.2rem' }}>
+              {weather?.wind_direction_deg ?? 'N/A'}{weather?.wind_direction_deg !== null && weather?.wind_direction_deg !== undefined ? '°' : ''}
+            </div>
+          </div>
 
-          <div style={{ background: 'var(--bg-card-subtle)', borderRadius: 'var(--radius-sm)', padding: '0.65rem', fontSize: '0.73rem', color: 'var(--text-secondary)', border: '1px solid var(--border-color)' }}>
-            <strong style={{ color: 'var(--text-primary)' }}>Actionable Response:</strong> Citizen reporting module enables GPS-tagged enforcement dispatch to BBMP marshals.
+          <div style={{ background: 'var(--bg-card-subtle)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', padding: '0.75rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
+              <Layers size={14} /> Boundary Layer Height
+            </div>
+            <div className="tabular-nums" style={{ fontSize: '1.15rem', fontWeight: 700, fontFamily: 'var(--font-mono)', marginTop: '0.2rem' }}>
+              {weather?.boundary_layer_height_m !== null && weather?.boundary_layer_height_m !== undefined
+                ? `${Math.round(weather.boundary_layer_height_m)} m`
+                : 'N/A'}
+            </div>
+          </div>
+
+          <div style={{ background: 'var(--bg-card-subtle)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', padding: '0.75rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
+              <Gauge size={14} /> Surface Pressure
+            </div>
+            <div className="tabular-nums" style={{ fontSize: '1.15rem', fontWeight: 700, fontFamily: 'var(--font-mono)', marginTop: '0.2rem' }}>
+              {weather?.surface_pressure_hpa ?? 'N/A'}{weather?.surface_pressure_hpa !== null && weather?.surface_pressure_hpa !== undefined ? ' hPa' : ''}
+            </div>
           </div>
         </div>
       </div>
+
+      {/* Primary Rule-Based Intelligence Factors */}
+      <IntelligencePanel analysis={analysis} isLoading={isLoading} />
     </div>
   );
 };

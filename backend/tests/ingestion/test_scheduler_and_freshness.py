@@ -9,8 +9,10 @@ from app.services.ingestion_service import (
     release_advisory_lock,
     fetch_with_retry,
     execute_cpcb_ingestion,
+    execute_openaq_ingestion,
     get_freshness_status,
-    CPCB_ADVISORY_LOCK_ID
+    CPCB_ADVISORY_LOCK_ID,
+    OPENAQ_ADVISORY_LOCK_ID,
 )
 from app.scheduler import CPCBIngestionScheduler
 from app.ingestion.exceptions import FetchError, IngestionError
@@ -25,7 +27,7 @@ async def test_scheduler_configuration():
 
     default_sched = CPCBIngestionScheduler()
     assert default_sched.interval_seconds == settings.CPCB_INGESTION_INTERVAL_SECONDS
-    assert default_sched.enabled == settings.CPCB_SCHEDULER_ENABLED
+    assert default_sched.enabled == bool(settings.CPCB_SCHEDULER_ENABLED and settings.ENABLE_EMBEDDED_SCHEDULER)
 
 
 @pytest.mark.asyncio
@@ -98,43 +100,57 @@ async def test_database_outage_handling():
 
 
 def test_freshness_status_evaluations():
-    """Verify distinction between fresh, stale, outdated, and unavailable data."""
+    """Verify distinction between fresh (0-3h), delayed (>3-24h), stale (>24-72h), outdated (>72h), and unavailable data."""
     now = datetime.now(timezone.utc)
     mock_db = MagicMock()
 
-    # Case 1: Fresh observation (1 hour ago)
-    mock_db.query.return_value.scalar.side_effect = [
-        now - timedelta(hours=1),  # latest_obs
-        now,                       # latest_ingest
+    # Case 1: Fresh observation (1 hour ago <= 3.0h)
+    mock_db.query.return_value.filter.return_value.scalar.side_effect = [
+        now - timedelta(hours=1),  # latest_obs CPCB
+        now,                       # latest_ingest CPCB
+        None,                      # openaq latest_obs
     ]
-    mock_db.query.return_value.order_by.return_value.first.return_value = None
+    mock_db.query.return_value.filter.return_value.order_by.return_value.first.return_value = None
 
     status_fresh = get_freshness_status(mock_db)
     assert status_fresh["freshness_status"] == "fresh"
     assert status_fresh["is_stale"] is False
     assert status_fresh["observation_age_hours"] == 1.0
+    assert "is_running" in status_fresh["scheduler"]
 
-    # Case 2: Stale observation (6 hours ago > 4.0h threshold)
-    mock_db.query.return_value.scalar.side_effect = [
+    # Case 2: Delayed observation (6 hours ago -> >3-24h)
+    mock_db.query.return_value.filter.return_value.scalar.side_effect = [
         now - timedelta(hours=6),
         now,
+        None,
+    ]
+    status_delayed = get_freshness_status(mock_db)
+    assert status_delayed["freshness_status"] == "delayed"
+    assert status_delayed["is_stale"] is True
+    assert status_delayed["observation_age_hours"] == 6.0
+
+    # Case 3: Stale observation (36 hours ago -> >24-72h)
+    mock_db.query.return_value.filter.return_value.scalar.side_effect = [
+        now - timedelta(hours=36),
+        now,
+        None,
     ]
     status_stale = get_freshness_status(mock_db)
     assert status_stale["freshness_status"] == "stale"
     assert status_stale["is_stale"] is True
-    assert status_stale["observation_age_hours"] == 6.0
 
-    # Case 3: Outdated observation (36 hours ago > 24.0h threshold)
-    mock_db.query.return_value.scalar.side_effect = [
-        now - timedelta(hours=36),
+    # Case 4: Outdated observation (96 hours ago -> >72h)
+    mock_db.query.return_value.filter.return_value.scalar.side_effect = [
+        now - timedelta(hours=96),
         now,
+        None,
     ]
     status_outdated = get_freshness_status(mock_db)
     assert status_outdated["freshness_status"] == "outdated"
     assert status_outdated["is_stale"] is True
 
-    # Case 4: Unavailable (no observations recorded)
-    mock_db.query.return_value.scalar.side_effect = [None, None]
+    # Case 5: Unavailable (no observations recorded)
+    mock_db.query.return_value.filter.return_value.scalar.side_effect = [None, None, None]
     status_unavail = get_freshness_status(mock_db)
     assert status_unavail["freshness_status"] == "unavailable"
     assert status_unavail["is_stale"] is True
@@ -142,12 +158,52 @@ def test_freshness_status_evaluations():
 
 @pytest.mark.asyncio
 async def test_scheduler_graceful_stop():
-    """Verify scheduler stops gracefully without hanging."""
+    """Verify scheduler stops gracefully without hanging or hitting live DB."""
     sched = CPCBIngestionScheduler(interval_seconds=1, enabled=True)
-    task = sched.start()
-    assert sched.is_running is True
+    with patch("app.scheduler.SessionLocal") as mock_session_cls, \
+         patch("app.scheduler.execute_cpcb_ingestion", AsyncMock(return_value={"status": "completed"})), \
+         patch("app.scheduler.execute_openaq_ingestion", AsyncMock(return_value={"status": "completed"})), \
+         patch("app.scheduler.get_or_refresh_weather", AsyncMock(return_value={"available": True})), \
+         patch("app.scheduler.get_hourly_forecasts", AsyncMock(return_value={"total_points": 0})):
+        mock_session_cls.return_value.__enter__.return_value = MagicMock()
+        sched.start()
+        assert sched.is_running is True
 
-    await asyncio.sleep(0.05)
-    await sched.stop()
-    assert sched.is_running is False
-    await asyncio.sleep(0.05)
+        await asyncio.sleep(0.05)
+        await sched.stop()
+        assert sched.is_running is False
+        await asyncio.sleep(0.05)
+
+
+@pytest.mark.asyncio
+async def test_openaq_failure_does_not_interrupt_cpcb_or_openmeteo_scheduler():
+    """Verify OpenAQ failure is isolated and CPCB + Open-Meteo still complete in run_once()."""
+    sched = CPCBIngestionScheduler(interval_seconds=900, enabled=True)
+    with patch("app.scheduler.SessionLocal") as mock_session_cls, \
+         patch("app.scheduler.settings") as mock_settings, \
+         patch("app.scheduler.execute_cpcb_ingestion", AsyncMock(return_value={"status": "completed", "records_inserted": 5})), \
+         patch("app.scheduler.get_or_refresh_weather", AsyncMock(return_value={"available": True})), \
+         patch("app.scheduler.get_hourly_forecasts", AsyncMock(return_value={"total_points": 48})), \
+         patch("app.scheduler.execute_openaq_ingestion", AsyncMock(side_effect=RuntimeError("OpenAQ upstream 503"))):
+        mock_session_cls.return_value.__enter__.return_value = MagicMock()
+        mock_settings.OPENAQ_ENABLED = True
+        mock_settings.OPENAQ_API_KEY = "configured-key"
+
+        res = await sched.run_once()
+        assert res["status"] == "completed"
+        assert res["open_meteo_refreshed"] is True
+        assert res["openaq_result"]["status"] == "failed"
+        assert "OpenAQ upstream 503" in res["openaq_result"]["error"]
+
+
+@pytest.mark.asyncio
+async def test_execute_openaq_ingestion_skips_when_advisory_lock_held():
+    assert OPENAQ_ADVISORY_LOCK_ID != CPCB_ADVISORY_LOCK_ID
+    mock_db = MagicMock()
+    with patch("app.services.ingestion_service.settings") as mock_settings, \
+         patch("app.services.ingestion_service.acquire_advisory_lock", return_value=False) as mock_lock:
+        mock_settings.OPENAQ_API_KEY = "configured"
+        res = await execute_openaq_ingestion(mock_db)
+        assert res["status"] == "skipped"
+        assert res["reason"] == "advisory_lock_held"
+        mock_lock.assert_called_once_with(mock_db, lock_id=OPENAQ_ADVISORY_LOCK_ID)

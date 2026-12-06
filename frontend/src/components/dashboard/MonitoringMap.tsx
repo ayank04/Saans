@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState, useMemo, useCallback } from 'react';
 import L from 'leaflet';
 import type { MonitoringStation } from '../../types/dashboard';
+import { getHiddenReadingReason, getFreshnessStyle } from '../../utils/freshness';
 import { DEMO_STATIONS, getAqiCategoryColor } from '../../data/demoData';
 import { ZoomIn, ZoomOut, RotateCcw, Layers, AlertCircle, Maximize2, X } from 'lucide-react';
 
@@ -66,7 +67,7 @@ const BASEMAP_OPTIONS: BasemapOption[] = [
 ];
 
 // Helper to check valid coordinates for Bengaluru/Karnataka
-const isValidCoordinate = (lat?: number, lng?: number): boolean => {
+const isValidCoordinate = (lat?: number | null, lng?: number | null): boolean => {
   if (typeof lat !== 'number' || typeof lng !== 'number') return false;
   if (isNaN(lat) || isNaN(lng)) return false;
   if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return false;
@@ -90,14 +91,14 @@ export const MonitoringMap: React.FC<MonitoringMapProps> = ({
   const markersRef = useRef<Record<string, L.Marker>>({});
 
   const [filterCategory, setFilterCategory] = useState<string>('all');
-  const [activePollutantView, setActivePollutantView] = useState<'AQI' | 'PM2.5' | 'PM10'>('AQI');
+  const [activePollutantView, setActivePollutantView] = useState<'AQI' | 'PM2.5' | 'PM10' | 'NO2'>('AQI');
   const [activeBasemap, setActiveBasemap] = useState<BasemapType>('osm');
   const [tileErrorCount, setTileErrorCount] = useState<number>(0);
   const [showLayerMenu, setShowLayerMenu] = useState<boolean>(false);
 
-  // Determine stations to display
+  // Determine stations to display — never silently replace an explicit stations prop with demo data
   const stationPool = useMemo(() => {
-    return stations && stations.length > 0 ? stations : DEMO_STATIONS;
+    return stations !== undefined ? stations : DEMO_STATIONS;
   }, [stations]);
 
   // Validate stations
@@ -116,19 +117,27 @@ export const MonitoringMap: React.FC<MonitoringMapProps> = ({
     isSelected: boolean,
     displayVal: string | number
   ): string => {
-    const color = getAqiCategoryColor(station.category);
+    const isOpenAQ = station.source === 'OpenAQ';
+    const isCommunity = isOpenAQ && station.openaqStationType === 'community_monitor';
+    const color = isCommunity ? '#7C3AED' : isOpenAQ ? '#0284C7' : getAqiCategoryColor(station.category);
+    const ariaVal = isCommunity
+      ? 'AirGradient Community Monitor'
+      : isOpenAQ
+        ? 'OpenAQ CPCB Mirror Monitor'
+        : `AQI ${station.currentAqi}`;
     return `
-      <div class="saans-station-marker ${isSelected ? 'marker-wrapper-selected' : ''}" style="cursor: pointer;" role="button" aria-label="${station.name}: AQI ${station.currentAqi}">
+      <div class="saans-station-marker ${isSelected ? 'marker-wrapper-selected' : ''}" style="cursor: pointer;" role="button" aria-label="${station.name}: ${ariaVal}">
         <div class="marker-pulse-ring" style="background-color: ${color}; opacity: ${isSelected ? 0.75 : 0.35}; width: ${isSelected ? '50px' : '42px'}; height: ${isSelected ? '50px' : '42px'};"></div>
         <div class="marker-inner-circle ${isSelected ? 'marker-selected' : ''}" style="
           background-color: ${color};
           border-color: ${isSelected ? '#171B18' : '#FFFFFF'};
+          border-style: ${isOpenAQ ? 'dashed' : 'solid'};
           box-shadow: 0 2px 8px ${isSelected ? 'rgba(0, 0, 0, 0.45)' : 'rgba(0, 0, 0, 0.22)'};
           transform: ${isSelected ? 'scale(1.28)' : 'scale(1)'};
-          outline: ${isSelected ? '2.5px solid #238636' : 'none'};
+          outline: ${isSelected ? `2.5px solid ${color}` : 'none'};
           outline-offset: 2px;
         ">
-          <span class="tabular-nums" style="font-feature-settings: 'tnum'; font-weight: 700; font-size: ${isSelected ? '12px' : '11px'};">${displayVal}</span>
+          <span class="tabular-nums" style="font-feature-settings: 'tnum'; font-weight: 700; font-size: ${isSelected ? '11px' : '10px'};">${displayVal}</span>
         </div>
       </div>
     `;
@@ -136,19 +145,56 @@ export const MonitoringMap: React.FC<MonitoringMapProps> = ({
 
   // Create Popup Content
   const getPopupHtml = useCallback((station: MonitoringStation): string => {
-    const color = getAqiCategoryColor(station.category);
-    const pm25 = station.pollutants['PM2.5']?.value ?? '--';
-    const pm10 = station.pollutants['PM10']?.value ?? '--';
-    const no2 = station.pollutants['NO2']?.value ?? '--';
+    const isOpenAQ = station.source === 'OpenAQ';
+    const isCommunity = isOpenAQ && station.openaqStationType === 'community_monitor';
+    const fStyle = getFreshnessStyle(station.dataFreshnessStatus, station.observationAgeHours);
+    const stationIsOutdated = fStyle.tier === 'outdated';
+    const color = isCommunity ? '#6D28D9' : isOpenAQ ? '#0369A1' : getAqiCategoryColor(station.category);
+    const fmtReading = (r?: MonitoringStation['pollutants'][string]) => {
+      if (!r) return 'No recent reading';
+      const hiddenReason = getHiddenReadingReason(r);
+      if (hiddenReason) {
+        if (r.code === 'CO' && r.unitWarning) return 'Warning (CO unit)';
+        if (r.dataFreshnessStatus === 'outdated' || (r.observationAgeHours != null && r.observationAgeHours > 72)) return 'Outdated (>72h)';
+        return 'Unit unknown';
+      }
+      const staleTag = r.isStale ? ` (${getFreshnessStyle(r.dataFreshnessStatus, r.observationAgeHours).shortLabel})` : '';
+      return `${r.value}${isOpenAQ ? ` ${r.unit}` : ''}${staleTag}`;
+    };
+    const pm25 = fmtReading(station.pollutants['PM2.5']);
+    const pm10 = fmtReading(station.pollutants['PM10']);
+    const no2 = fmtReading(station.pollutants['NO2']);
+    const coReading = station.pollutants['CO'];
+    const coWarnHtml = coReading?.unitWarning
+      ? `<div style="background: #FEF3C7; border: 1px solid #FDE68A; border-radius: 5px; padding: 4px 7px; margin-bottom: 8px; font-size: 9.5px; color: #92400E;">CO reading hidden from live display pending upstream unit validation (&lt; 20 ppb plausibility check).</div>`
+      : '';
+    const mirrorDisclosureHtml = station.mirrorsStationId
+      ? `<div style="background: #F0F9FF; border: 1px solid #BAE6FD; border-radius: 5px; padding: 4px 7px; margin-bottom: 8px; font-size: 9.5px; color: #075985;">Co-located CPCB mirror of primary station <strong>${station.mirrorsStationId}</strong>.</div>`
+      : '';
+    const badgeHtml = isCommunity
+      ? `<span style="font-size: 10px; font-family: var(--font-mono); color: #6D28D9; background: #F3E8FF; padding: 2px 7px; border-radius: 9999px; border: 1px solid #DDD6FE; font-weight: 700;">COMMUNITY MONITOR</span>`
+      : isOpenAQ
+        ? `<span style="font-size: 10px; font-family: var(--font-mono); color: #0369A1; background: #E0F2FE; padding: 2px 7px; border-radius: 9999px; border: 1px solid #BAE6FD; font-weight: 700;">${station.mirrorsStationId ? 'CPCB MIRROR' : 'CPCB VIA OPENAQ'}</span>`
+      : station.isSimulated
+        ? `<span style="font-size: 10px; font-family: var(--font-mono); color: #92400E; background: #FEF3C7; padding: 2px 7px; border-radius: 9999px; border: 1px solid #FDE68A; font-weight: 600;">SIMULATED</span>`
+        : `<span style="font-size: 10px; font-family: var(--font-mono); color: ${fStyle.color}; background: ${fStyle.bg}; padding: 2px 7px; border-radius: 9999px; border: 1px solid ${fStyle.border}; font-weight: 600;">${fStyle.shortLabel} ${station.source}</span>`;
+    const aqiLabel = isOpenAQ ? 'Measurement Mode' : (station.isSimulated ? 'Simulated AQI' : stationIsOutdated ? 'Latest Historical Cycle' : 'Calculated AQI');
+    const aqiDisplay = isOpenAQ
+      ? (station.isStale ? `Physical (${fStyle.shortLabel})` : 'Physical')
+      : stationIsOutdated
+        ? 'Outdated (>72h)'
+        : (station.currentAqi !== null ? station.currentAqi : 'N/A');
+    const coordsText =
+      station.latitude !== null && station.longitude !== null
+        ? `${station.latitude.toFixed(4)}° N, ${station.longitude.toFixed(4)}° E`
+        : 'Coords unavailable';
 
     return `
-      <div class="saans-map-popup" style="padding: 12px; min-width: 230px; font-family: var(--font-sans); color: #171B18;">
+      <div class="saans-map-popup" style="padding: 12px; min-width: 245px; font-family: var(--font-sans); color: #171B18;">
         <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px;">
-          <span style="font-size: 10px; font-family: var(--font-mono); color: #92400E; background: #FEF3C7; padding: 2px 7px; border-radius: 9999px; border: 1px solid #FDE68A; font-weight: 600;">
-            SIMULATED
-          </span>
+          ${badgeHtml}
           <span style="font-size: 11px; font-weight: 700; color: ${color};">
-            ${station.category}
+            ${isOpenAQ ? (station.provider || 'Partner') : station.category}
           </span>
         </div>
         
@@ -156,27 +202,29 @@ export const MonitoringMap: React.FC<MonitoringMapProps> = ({
           ${station.name}
         </div>
         <div style="font-size: 11px; color: #737B75; margin-bottom: 8px;">
-          ${station.area} • Ward #${station.wardNumber} (${station.wardName})
+          ${station.area} • ${station.lastUpdated}
         </div>
+        ${mirrorDisclosureHtml}
+        ${coWarnHtml}
         
-        <div style="display: flex; align-items: center; justify-content: space-between; background: #F3F7F4; border: 1px solid #E5EAE5; border-radius: 6px; padding: 7px 10px; margin-bottom: 8px;">
+        <div style="display: flex; align-items: center; justify-content: space-between; background: ${isOpenAQ ? '#F0F9FF' : '#F3F7F4'}; border: 1px solid ${isOpenAQ ? '#BAE6FD' : '#E5EAE5'}; border-radius: 6px; padding: 7px 10px; margin-bottom: 8px;">
           <div style="display: flex; flex-direction: column;">
-            <span style="font-size: 10px; color: #737B75; font-weight: 500;">Simulated AQI</span>
-            <span class="tabular-nums" style="font-size: 20px; font-weight: 800; color: ${color}; font-family: var(--font-mono); font-feature-settings: 'tnum'; line-height: 1.1;">
-              ${station.currentAqi}
+            <span style="font-size: 10px; color: #737B75; font-weight: 500;">${aqiLabel}</span>
+            <span class="tabular-nums" style="font-size: ${isOpenAQ ? '14px' : '20px'}; font-weight: 800; color: ${color}; font-family: var(--font-mono); font-feature-settings: 'tnum'; line-height: 1.1;">
+              ${aqiDisplay}
             </span>
           </div>
           <div style="display: flex; flex-direction: column; text-align: right; gap: 2px;">
-            <span style="font-size: 9.5px; color: #737B75;">PM2.5 / PM10 / NO2</span>
+            <span style="font-size: 9.5px; color: #737B75;">${isOpenAQ ? 'PM2.5 / PM10 / NO2 (Conc.)' : 'PM2.5 / PM10 / NO2 (Sub-Idx)'}</span>
             <span class="tabular-nums" style="font-size: 10.5px; font-family: var(--font-mono); color: #171B18; font-weight: 600; font-feature-settings: 'tnum';">
-              ${pm25} / ${pm10} / ${no2} µg/m³
+              ${pm25} / ${pm10} / ${no2}
             </span>
           </div>
         </div>
         
         <div style="display: flex; justify-content: space-between; align-items: center; font-size: 10px; color: #8C948E; margin-bottom: 10px;">
-          <span class="tabular-nums">${station.latitude.toFixed(4)}° N, ${station.longitude.toFixed(4)}° E</span>
-          <span style="color: #238636; font-weight: 600;">Node: ${station.id}</span>
+          <span class="tabular-nums">${coordsText}</span>
+          <span style="color: ${isOpenAQ ? '#0369A1' : '#238636'}; font-weight: 600;">${isOpenAQ ? `OpenAQ (${station.provider || 'Partner'})` : station.source}</span>
         </div>
 
         <button 
@@ -361,13 +409,26 @@ export const MonitoringMap: React.FC<MonitoringMapProps> = ({
     });
 
     filtered.forEach((station) => {
+      if (station.latitude === null || station.longitude === null) return;
       const isSelected = station.id === selectedStationIdRef.current;
 
-      let displayVal: string | number = station.currentAqi;
+      let displayVal: string | number =
+        station.source === 'OpenAQ'
+          ? 'OAQ'
+          : station.dataFreshnessStatus === 'outdated'
+            ? 'OLD'
+            : station.currentAqi !== null
+              ? station.currentAqi
+              : 'N/A';
       if (activePollutantView === 'PM2.5') {
-        displayVal = Math.round(station.pollutants['PM2.5']?.value || 0);
+        const r = station.pollutants['PM2.5'];
+        displayVal = r && !getHiddenReadingReason(r) ? Math.round(r.value) : '--';
       } else if (activePollutantView === 'PM10') {
-        displayVal = Math.round(station.pollutants['PM10']?.value || 0);
+        const r = station.pollutants['PM10'];
+        displayVal = r && !getHiddenReadingReason(r) ? Math.round(r.value) : '--';
+      } else if (activePollutantView === 'NO2') {
+        const r = station.pollutants['NO2'];
+        displayVal = r && !getHiddenReadingReason(r) ? Math.round(r.value) : '--';
       }
 
       const icon = L.divIcon({
@@ -380,7 +441,9 @@ export const MonitoringMap: React.FC<MonitoringMapProps> = ({
 
       const marker = L.marker([station.latitude, station.longitude], {
         icon,
-        title: `${station.name} (${station.category} AQI: ${station.currentAqi})`,
+        title: station.source === 'OpenAQ'
+          ? `${station.name} (OpenAQ ${station.provider || 'Partner'} physical concentrations)`
+          : `${station.name} (${station.category} AQI: ${station.currentAqi ?? 'Unavailable'})`,
         zIndexOffset: isSelected ? 1000 : 0
       });
 
@@ -409,11 +472,23 @@ export const MonitoringMap: React.FC<MonitoringMapProps> = ({
       if (!marker) return;
 
       const isSelected = station.id === selectedStationId;
-      let displayVal: string | number = station.currentAqi;
+      let displayVal: string | number =
+        station.source === 'OpenAQ'
+          ? 'OAQ'
+          : station.dataFreshnessStatus === 'outdated'
+            ? 'OLD'
+            : station.currentAqi !== null
+              ? station.currentAqi
+              : 'N/A';
       if (activePollutantView === 'PM2.5') {
-        displayVal = Math.round(station.pollutants['PM2.5']?.value || 0);
+        const r = station.pollutants['PM2.5'];
+        displayVal = r && !getHiddenReadingReason(r) ? Math.round(r.value) : '--';
       } else if (activePollutantView === 'PM10') {
-        displayVal = Math.round(station.pollutants['PM10']?.value || 0);
+        const r = station.pollutants['PM10'];
+        displayVal = r && !getHiddenReadingReason(r) ? Math.round(r.value) : '--';
+      } else if (activePollutantView === 'NO2') {
+        const r = station.pollutants['NO2'];
+        displayVal = r && !getHiddenReadingReason(r) ? Math.round(r.value) : '--';
       }
 
       marker.setIcon(L.divIcon({
@@ -429,7 +504,7 @@ export const MonitoringMap: React.FC<MonitoringMapProps> = ({
 
     if (selectedStationId) {
       const station = validStations.find((s) => s.id === selectedStationId);
-      if (station) {
+      if (station && station.latitude !== null && station.longitude !== null) {
         map.flyTo([station.latitude, station.longitude], 13, {
           duration: 0.9
         });
@@ -453,8 +528,11 @@ export const MonitoringMap: React.FC<MonitoringMapProps> = ({
   };
   const handleFitBounds = () => {
     const map = mapInstanceRef.current;
-    if (!map || validStations.length === 0) return;
-    const bounds = L.latLngBounds(validStations.map((s) => [s.latitude, s.longitude]));
+    const coords = validStations
+      .filter((s): s is MonitoringStation & { latitude: number; longitude: number } => s.latitude !== null && s.longitude !== null)
+      .map((s) => [s.latitude, s.longitude] as [number, number]);
+    if (!map || coords.length === 0) return;
+    const bounds = L.latLngBounds(coords);
     map.fitBounds(bounds, { padding: [40, 40], maxZoom: 14 });
   };
 
@@ -547,7 +625,7 @@ export const MonitoringMap: React.FC<MonitoringMapProps> = ({
               />
               <span style={{ fontWeight: 600 }}>{selectedStation.name}</span>
               <span className="tabular-nums" style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, color: getAqiCategoryColor(selectedStation.category) }}>
-                AQI {selectedStation.currentAqi}
+                AQI {selectedStation.currentAqi !== null ? selectedStation.currentAqi : 'N/A'}
               </span>
             </div>
           )}
@@ -642,8 +720,8 @@ export const MonitoringMap: React.FC<MonitoringMapProps> = ({
 
           <div style={{ width: '1px', height: '16px', background: 'var(--border-color)', margin: '0 2px' }} />
 
-          {/* Metric Selector (AQI / PM2.5 / PM10) */}
-          {(['AQI', 'PM2.5', 'PM10'] as const).map((view) => (
+          {/* Metric Selector (AQI / PM2.5 / PM10 / NO2) */}
+          {(['AQI', 'PM2.5', 'PM10', 'NO2'] as const).map((view) => (
             <button
               key={view}
               onClick={() => setActivePollutantView(view)}
@@ -682,8 +760,11 @@ export const MonitoringMap: React.FC<MonitoringMapProps> = ({
             }}
           >
             <option value="all">All ({validStations.length})</option>
+            <option value="good">Good (0-50)</option>
             <option value="satisfactory">Satisfactory (51-100)</option>
             <option value="moderate">Moderate (101-200)</option>
+            <option value="poor">Poor (201-300)</option>
+            <option value="unavailable">Unavailable</option>
           </select>
         </div>
       </div>
@@ -858,12 +939,26 @@ export const MonitoringMap: React.FC<MonitoringMapProps> = ({
                 {item.label}
               </span>
             ))}
+            <span style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.67rem', color: '#0369A1', fontWeight: 600 }}>
+              <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#0284C7', border: '1px dashed #FFFFFF' }} />
+              OpenAQ (Physical Conc. / CPCB Mirror)
+            </span>
+            <span style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.67rem', color: '#6D28D9', fontWeight: 600 }}>
+              <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#7C3AED', border: '1px dashed #FFFFFF' }} />
+              Community (AirGradient)
+            </span>
           </div>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
-            {validStations.length} Verified Stations
+            {(() => {
+              const overlapCount = validStations.filter((s) => Boolean(s.mirrorsStationId)).length;
+              const distinctCount = Math.max(0, validStations.length - overlapCount);
+              return overlapCount > 0
+                ? `${distinctCount} Physical Sites (${validStations.length} Feeds)`
+                : `${validStations.length} Verified Stations`;
+            })()}
           </span>
           <span style={{ fontSize: '0.65rem', color: 'var(--primary-green)', fontWeight: 600 }}>
             Click marker to inspect telemetry

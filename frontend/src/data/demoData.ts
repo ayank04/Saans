@@ -34,7 +34,7 @@ export function getAqiCategory(aqi: number): AqiCategory {
   return 'Severe';
 }
 
-export function getAqiCategoryColor(category: AqiCategory): string {
+export function getAqiCategoryColor(category: AqiCategory | 'Unavailable' | string): string {
   switch (category) {
     case 'Good':
       return '#10b981'; // Green
@@ -53,7 +53,7 @@ export function getAqiCategoryColor(category: AqiCategory): string {
   }
 }
 
-export function getAqiCategoryBg(category: AqiCategory): string {
+export function getAqiCategoryBg(category: AqiCategory | 'Unavailable' | string): string {
   switch (category) {
     case 'Good':
       return 'rgba(16, 185, 129, 0.15)';
@@ -752,8 +752,8 @@ export function searchLocations(query: string): Array<{
   type: 'station' | 'ward';
   title: string;
   subtitle: string;
-  aqi: number;
-  category: AqiCategory;
+  aqi: number | null;
+  category: AqiCategory | 'Unavailable';
   coordinates: [number, number];
 }> {
   if (!query || query.trim().length === 0) return [];
@@ -768,7 +768,7 @@ export function searchLocations(query: string): Array<{
       subtitle: `${s.area} • Station`,
       aqi: s.currentAqi,
       category: s.category,
-      coordinates: [s.latitude, s.longitude] as [number, number]
+      coordinates: [s.latitude ?? 12.9716, s.longitude ?? 77.5946] as [number, number]
     }));
 
   const matchedWards = DEMO_WARDS

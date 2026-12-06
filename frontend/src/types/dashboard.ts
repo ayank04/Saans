@@ -11,7 +11,17 @@ export interface PollutantMeasurement {
   name: string;
   value: number;
   unit: string;
-  standardLimit: number; // 24h Indian CPCB standard threshold
+  measurementSemantics?: string;
+  sourceResourceId?: string | null;
+  sensorId?: string | null;
+  provider?: string | null;
+  observationTimestamp?: string;
+  formattedTimestamp?: string;
+  dataFreshnessStatus?: 'fresh' | 'delayed' | 'stale' | 'outdated' | 'unavailable';
+  observationAgeHours?: number | null;
+  isStale?: boolean;
+  unitWarning?: string | null;
+  standardLimit?: number;
   subIndex?: number;
 }
 
@@ -21,13 +31,28 @@ export interface MonitoringStation {
   area: string;
   wardName: string;
   wardNumber: number;
-  latitude: number;
-  longitude: number;
-  currentAqi: number;
-  category: AqiCategory;
+  latitude: number | null;
+  longitude: number | null;
+  currentAqi: number | null;
+  category: AqiCategory | 'Unavailable';
   dominantPollutant: string;
+  canCalculateAqi?: boolean;
+  aqiNotes?: string;
+  measurementSemantics?: string;
+  sourceResourceId?: string | null;
+  rawSource?: string;
+  provider?: string | null;
+  sourceLocationId?: string | null;
+  openaqStationType?: 'reference_mirror' | 'community_monitor' | null;
+  mirrorsStationId?: string | null;
+  stationProvenanceNote?: string | null;
   pollutants: Record<string, PollutantMeasurement>;
   lastUpdated: string;
+  rawLastUpdated?: string | null;
+  dataFreshnessStatus?: 'fresh' | 'delayed' | 'stale' | 'outdated' | 'unavailable';
+  observationAgeHours?: number | null;
+  isStale?: boolean;
+  dataQualityWarnings?: string[];
   source: 'CPCB' | 'KSPCB' | 'OpenAQ' | 'Simulated Hyperlocal';
   isSimulated: boolean;
   simulationNote?: string;
@@ -44,11 +69,12 @@ export interface AqiSummaryMetric {
   unit?: string;
   subtext: string;
   category?: AqiCategory;
-  trendPct: number;
-  trendDirection: 'up' | 'down' | 'neutral';
-  trendIsGood: boolean;
-  historySparkline: number[];
-  isSimulated: true;
+  trendPct?: number;
+  trendDirection?: 'up' | 'down' | 'neutral';
+  trendIsGood?: boolean;
+  historySparkline?: number[];
+  badgeLabel?: string;
+  isSimulated?: boolean;
 }
 
 export interface AqiTimeSeriesPoint {
